@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: billal-store-api
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_NAME
+        value: বিল্লাল স্টোর (Billal Store)
+      - key: DEBUG_RETURN_OTP
+        value: "true"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_PATH
+        value: /tmp/billal_store.db

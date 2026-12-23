@@ -1,0 +1,19 @@
+{
+  "name": "বিল্লাল স্টোর",
+  "short_name": "বিল্লাল স্টোর",
+  "description": "চা, বিড়ি, সিগারেট, পান ও বিস্কুটের দোকানের বাকির খাতা অ্যাপ",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0f766e",
+  "theme_color": "#0f766e",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

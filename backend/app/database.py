@@ -1,0 +1,133 @@
+"""SQLite database initialization, helpers, and default store seeding."""
+
+from __future__ import annotations
+
+from contextlib import asynccontextmanager
+from typing import AsyncIterator
+
+import aiosqlite
+
+from app.config import settings
+from app.seed_data import DEFAULT_PRODUCTS
+
+SCHEMA_SQL = """
+PRAGMA foreign_keys = ON;
+
+CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    phone TEXT NOT NULL UNIQUE,
+    name TEXT NOT NULL DEFAULT 'বিল্লাল',
+    store_name TEXT NOT NULL DEFAULT 'বিল্লাল স্টোর',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS otp_codes (
+    phone TEXT PRIMARY KEY,
+    otp_hash TEXT NOT NULL,
+    expires_at INTEGER NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TABLE IF NOT EXISTS products (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    category TEXT NOT NULL,
+    subcategory TEXT NOT NULL DEFAULT 'সাধারণ',
+    price REAL NOT NULL CHECK (price >= 0),
+    unit TEXT NOT NULL DEFAULT 'পিস',
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_products_owner_cat
+    ON products(owner_id, category, subcategory);
+
+CREATE TABLE IF NOT EXISTS customers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    phone TEXT NOT NULL,
+    address TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    UNIQUE(owner_id, phone),
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_customers_owner
+    ON customers(owner_id, name);
+
+CREATE TABLE IF NOT EXISTS ledger_entries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_id INTEGER NOT NULL,
+    customer_id INTEGER NOT NULL,
+    entry_type TEXT NOT NULL CHECK (entry_type IN ('baki', 'payment')),
+    product_id INTEGER,
+    product_name TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    subcategory TEXT NOT NULL DEFAULT '',
+    quantity REAL NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    unit_price REAL NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+    total_amount REAL NOT NULL CHECK (total_amount > 0),
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+    FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
+    FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ledger_customer
+    ON ledger_entries(owner_id, customer_id, created_at DESC);
+"""
+
+
+async def init_db(db_path: str | None = None) -> None:
+    """Create tables if they do not exist."""
+    target = db_path or settings.database_path
+    async with aiosqlite.connect(target) as db:
+        await db.executescript(SCHEMA_SQL)
+        await db.commit()
+
+
+@asynccontextmanager
+async def get_db(db_path: str | None = None) -> AsyncIterator[aiosqlite.Connection]:
+    """Yield a configured SQLite connection with row factory enabled."""
+    target = db_path or settings.database_path
+    db = await aiosqlite.connect(target)
+    db.row_factory = aiosqlite.Row
+    await db.execute("PRAGMA foreign_keys = ON;")
+    try:
+        yield db
+    finally:
+        await db.close()
+
+
+async def ensure_owner_seeded(db: aiosqlite.Connection, owner_id: int) -> None:
+    """Seed the default Billal Store product catalog if an owner has no products yet."""
+    cursor = await db.execute(
+        "SELECT COUNT(*) AS cnt FROM products WHERE owner_id = ?", (owner_id,)
+    )
+    row = await cursor.fetchone()
+    if row and row["cnt"] > 0:
+        return
+
+    await db.executemany(
+        """
+        INSERT INTO products (owner_id, name, category, subcategory, price, unit)
+        VALUES (?, ?, ?, ?, ?, ?)
+        """,
+        [
+            (
+                owner_id,
+                str(item["name"]),
+                str(item["category"]),
+                str(item["subcategory"]),
+                float(item["price"]),
+                str(item["unit"]),
+            )
+            for item in DEFAULT_PRODUCTS
+        ],
+    )
+    await db.commit()

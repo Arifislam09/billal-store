@@ -1,0 +1,23 @@
+name: billal_store
+description: বিল্লাল স্টোর (Billal Store) - চা, বিড়ি, সিগারেট, পান ও বিস্কুটের দোকানের বাকির খাতা ও কাস্টমার ম্যানেজমেন্ট অ্যাপ।
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  http: ^1.2.2
+  provider: ^6.1.2
+  shared_preferences: ^2.3.3
+  url_launcher: ^6.3.1
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^4.0.0
+
+flutter:
+  uses-material-design: true
