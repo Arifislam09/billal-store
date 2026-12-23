@@ -9,7 +9,10 @@ class LocalStore {
   static const _kServerUrl = 'billal_server_url';
   static const _kOfflineMode = 'billal_offline_mode';
   static const _kToken = 'billal_auth_token';
+  static const _kRole = 'billal_auth_role';
+  static const _kOwnerPin = 'billal_offline_owner_pin';
   static const _kUser = 'billal_user_profile';
+  static const _kPortalCustomer = 'billal_portal_customer';
   static const _kProducts = 'billal_products_v1';
   static const _kCustomers = 'billal_customers_v1';
   static const _kLedger = 'billal_ledger_v1';
@@ -55,10 +58,46 @@ class LocalStore {
     return p.getString(_kToken);
   }
 
-  Future<void> saveSession(String token, UserProfile user) async {
+  Future<String> getRole() async {
+    final p = await _prefs;
+    return p.getString(_kRole) ?? 'owner';
+  }
+
+  Future<String?> getOfflineOwnerPin() async {
+    final p = await _prefs;
+    return p.getString(_kOwnerPin);
+  }
+
+  Future<void> setOfflineOwnerPin(String pin) async {
+    final p = await _prefs;
+    await p.setString(_kOwnerPin, pin);
+  }
+
+  Future<void> saveSession(
+    String token,
+    UserProfile user, {
+    String role = 'owner',
+  }) async {
     final p = await _prefs;
     await p.setString(_kToken, token);
+    await p.setString(_kRole, role);
     await p.setString(_kUser, jsonEncode(user.toJson()));
+  }
+
+  Future<void> saveCustomerSession(String token, Customer customer) async {
+    final p = await _prefs;
+    await p.setString(_kToken, token);
+    await p.setString(_kRole, 'customer');
+    await p.setString(_kPortalCustomer, jsonEncode(customer.toJson()));
+  }
+
+  Future<Customer?> getPortalCustomer() async {
+    final p = await _prefs;
+    final raw = p.getString(_kPortalCustomer);
+    if (raw == null || raw.isEmpty) return null;
+    return Customer.fromJson(
+      Map<String, dynamic>.from(jsonDecode(raw) as Map),
+    );
   }
 
   Future<UserProfile?> getUser() async {
@@ -73,7 +112,9 @@ class LocalStore {
   Future<void> clearSession() async {
     final p = await _prefs;
     await p.remove(_kToken);
+    await p.remove(_kRole);
     await p.remove(_kUser);
+    await p.remove(_kPortalCustomer);
   }
 
   Future<int> nextId() async {

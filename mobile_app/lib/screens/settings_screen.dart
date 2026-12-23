@@ -35,22 +35,156 @@ class _SettingsScreenState extends State<SettingsScreen> {
     super.dispose();
   }
 
+  Future<void> _showChangePinDialog(StoreProvider provider) async {
+    final curCtrl = TextEditingController();
+    final newCtrl = TextEditingController();
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('দোকানদারের PIN পরিবর্তন'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(
+              controller: curCtrl,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'বর্তমান PIN',
+                border: OutlineInputBorder(),
+              ),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: newCtrl,
+              obscureText: true,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(
+                labelText: 'নতুন PIN (৪-৮ সংখ্যা)',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            onPressed: () async {
+              try {
+                await provider.changeOwnerPin(
+                  currentPin: curCtrl.text,
+                  newPin: newCtrl.text,
+                );
+                if (!ctx.mounted) return;
+                Navigator.pop(ctx);
+                ScaffoldMessenger.of(context).showSnackBar(
+                  const SnackBar(content: Text('PIN পরিবর্তন হয়েছে')),
+                );
+              } catch (e) {
+                if (!ctx.mounted) return;
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(e.toString()),
+                    backgroundColor: Colors.red,
+                  ),
+                );
+              }
+            },
+            child: const Text('সেভ করুন'),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<StoreProvider>();
     final summary = provider.summary;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('দৈনিক হিসাব ও সেটিংস')),
+      appBar: AppBar(title: const Text('অনুমোদন, হিসাব ও সেটিংস')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Summary Tiles
+          // Customer Pending Approvals Card
+          Card(
+            color: Colors.amber.shade50,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: BorderSide(color: Colors.amber.shade400),
+            ),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      const Text(
+                        'কাস্টমারের পেন্ডিং বিল (অনুমোদন দিন)',
+                        style: TextStyle(
+                          fontWeight: FontWeight.bold,
+                          fontSize: 15,
+                        ),
+                      ),
+                      Chip(
+                        label: Text('${provider.pendingApprovals.length} টি'),
+                      ),
+                    ],
+                  ),
+                  if (provider.pendingApprovals.isEmpty)
+                    const Text(
+                      'কাস্টমারের পাঠানো কোনো পেন্ডিং বিল নেই।',
+                      style: TextStyle(fontSize: 13, color: Colors.black54),
+                    )
+                  else
+                    ...provider.pendingApprovals.map(
+                      (e) => Card(
+                        margin: const EdgeInsets.only(top: 8),
+                        child: ListTile(
+                          title: Text(
+                            '${e.customerName} — ${e.productName} × ${e.quantity}',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                          subtitle: Text(formatTaka(e.totalAmount)),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.check_circle,
+                                  color: Colors.green,
+                                ),
+                                onPressed: () => provider.approveEntry(e.id),
+                              ),
+                              IconButton(
+                                icon: const Icon(
+                                  Icons.cancel,
+                                  color: Colors.red,
+                                ),
+                                onPressed: () => provider.rejectEntry(e.id),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+
           Row(
             children: [
               Expanded(
                 child: _StatCard(
-                  title: 'মোট পাওনা বাকি',
+                  title: 'নিশ্চিত পাওনা',
                   value: formatTaka(summary?.totalDue ?? 0),
                   color: Colors.red.shade700,
                 ),
@@ -58,8 +192,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: _StatCard(
-                  title: 'আজকের বাকি',
-                  value: formatTaka(summary?.todayBaki ?? 0),
+                  title: 'পেন্ডিং বাকি',
+                  value: formatTaka(summary?.pendingTotal ?? 0),
                   color: Colors.orange.shade800,
                 ),
               ),
@@ -70,17 +204,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               Expanded(
                 child: _StatCard(
-                  title: 'আজকের আদায়',
-                  value: formatTaka(summary?.todayPaid ?? 0),
-                  color: Colors.green.shade700,
+                  title: 'আজকের বাকি',
+                  value: formatTaka(summary?.todayBaki ?? 0),
+                  color: provider.themeChoice.primary,
                 ),
               ),
               const SizedBox(width: 10),
               Expanded(
                 child: _StatCard(
-                  title: 'মোট পণ্য',
-                  value: '${summary?.totalProducts ?? provider.products.length} টি',
-                  color: provider.themeChoice.primary,
+                  title: 'আজকের আদায়',
+                  value: formatTaka(summary?.todayPaid ?? 0),
+                  color: Colors.green.shade700,
                 ),
               ),
             ],
@@ -97,11 +231,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   const Text(
                     'অ্যাপের কালার পরিবর্তন',
                     style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                  ),
-                  const SizedBox(height: 4),
-                  const Text(
-                    'পছন্দের রঙ বাছাই করুন:',
-                    style: TextStyle(fontSize: 12, color: Colors.black54),
                   ),
                   const SizedBox(height: 10),
                   Wrap(
@@ -121,12 +250,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               color: active ? Colors.black : Colors.white,
                               width: active ? 3 : 2,
                             ),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Colors.black12,
-                                blurRadius: 4,
-                              ),
-                            ],
                           ),
                           child: active
                               ? const Icon(
@@ -145,7 +268,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 12),
 
-          // Store Profile Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -189,13 +311,18 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     },
                     child: const Text('তথ্য সেভ করুন'),
                   ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _showChangePinDialog(provider),
+                    icon: const Icon(Icons.lock_reset),
+                    label: const Text('গোপন PIN পরিবর্তন করুন'),
+                  ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 12),
 
-          // Server & Storage Mode
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),
@@ -209,11 +336,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   SwitchListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text('অফলাইন / লোকাল মোড'),
-                    subtitle: Text(
-                      provider.offlineMode
-                          ? 'তথ্য শুধু এই ফোনে সংরক্ষণ হচ্ছে'
-                          : 'তথ্য ক্লাউড সার্ভারে সংরক্ষণ হচ্ছে',
-                    ),
                     value: provider.offlineMode,
                     onChanged: (val) => provider.updateServerSettings(
                       url: _serverCtrl.text,

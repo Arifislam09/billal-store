@@ -1,4 +1,4 @@
-"""SQLite database initialization, helpers, and default store seeding."""
+"""SQLite database initialization, migrations, and default store seeding."""
 
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS users (
     phone TEXT NOT NULL UNIQUE,
     name TEXT NOT NULL DEFAULT 'বিল্লাল',
     store_name TEXT NOT NULL DEFAULT 'বিল্লাল স্টোর',
+    pin_hash TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
@@ -50,6 +51,10 @@ CREATE TABLE IF NOT EXISTS customers (
     owner_id INTEGER NOT NULL,
     name TEXT NOT NULL,
     phone TEXT NOT NULL,
+    telegram TEXT NOT NULL DEFAULT '',
+    preferred_channel TEXT NOT NULL DEFAULT 'whatsapp',
+    pin_code TEXT NOT NULL DEFAULT '',
+    pin_hash TEXT NOT NULL DEFAULT '',
     address TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
@@ -65,6 +70,9 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
     owner_id INTEGER NOT NULL,
     customer_id INTEGER NOT NULL,
     entry_type TEXT NOT NULL CHECK (entry_type IN ('baki', 'payment')),
+    bill_ref TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending_customer', 'pending_owner', 'approved', 'rejected')),
+    created_by TEXT NOT NULL DEFAULT 'owner' CHECK (created_by IN ('owner', 'customer')),
     product_id INTEGER,
     product_name TEXT NOT NULL DEFAULT '',
     category TEXT NOT NULL DEFAULT '',
@@ -83,18 +91,36 @@ CREATE INDEX IF NOT EXISTS idx_ledger_customer
     ON ledger_entries(owner_id, customer_id, created_at DESC);
 """
 
-
 _initialized_paths: set[str] = set()
 
 
-async def _ensure_migrations(db: aiosqlite.Connection) -> None:
-    """Apply safe schema migrations and backfill product image keys."""
-    cur = await db.execute("PRAGMA table_info(products)")
+async def _add_column_if_missing(
+    db: aiosqlite.Connection, table: str, column: str, definition: str
+) -> None:
+    cur = await db.execute(f"PRAGMA table_info({table})")
     cols = {row[1] for row in await cur.fetchall()}
-    if "image_key" not in cols:
-        await db.execute(
-            "ALTER TABLE products ADD COLUMN image_key TEXT NOT NULL DEFAULT ''"
-        )
+    if column not in cols:
+        await db.execute(f"ALTER TABLE {table} ADD COLUMN {column} {definition}")
+
+
+async def _ensure_migrations(db: aiosqlite.Connection) -> None:
+    """Apply safe schema migrations and backfill defaults on existing databases."""
+    await _add_column_if_missing(db, "users", "pin_hash", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(db, "products", "image_key", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(db, "customers", "telegram", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(
+        db, "customers", "preferred_channel", "TEXT NOT NULL DEFAULT 'whatsapp'"
+    )
+    await _add_column_if_missing(db, "customers", "pin_code", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(db, "customers", "pin_hash", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(db, "ledger_entries", "bill_ref", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(
+        db, "ledger_entries", "status", "TEXT NOT NULL DEFAULT 'approved'"
+    )
+    await _add_column_if_missing(
+        db, "ledger_entries", "created_by", "TEXT NOT NULL DEFAULT 'owner'"
+    )
+
     for name, img_key in IMAGE_KEY_BY_NAME.items():
         await db.execute(
             "UPDATE products SET image_key = ? WHERE name = ? AND (image_key IS NULL OR image_key = '')",
@@ -104,7 +130,7 @@ async def _ensure_migrations(db: aiosqlite.Connection) -> None:
 
 
 async def init_db(db_path: str | None = None) -> None:
-    """Create tables if they do not exist."""
+    """Create tables if they do not exist and run migrations."""
     target = db_path or settings.database_path
     async with aiosqlite.connect(target) as db:
         await db.executescript(SCHEMA_SQL)

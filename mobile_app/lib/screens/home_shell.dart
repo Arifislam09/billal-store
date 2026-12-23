@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
+import '../state/store_provider.dart';
 import 'customers_screen.dart';
 import 'products_screen.dart';
 import 'quick_baki_screen.dart';
@@ -17,6 +19,7 @@ class _HomeShellState extends State<HomeShell> {
 
   @override
   Widget build(BuildContext context) {
+    final pendingCount = context.watch<StoreProvider>().pendingApprovals.length;
     final pages = [
       const QuickBakiScreen(),
       CustomersScreen(onJumpToQuickBaki: () => setState(() => _index = 0)),
@@ -29,25 +32,29 @@ class _HomeShellState extends State<HomeShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (idx) => setState(() => _index = idx),
-        destinations: const [
-          NavigationDestination(
+        destinations: [
+          const NavigationDestination(
             icon: Icon(Icons.touch_app_outlined),
             selectedIcon: Icon(Icons.touch_app),
             label: 'বাকি দিন',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.people_outline),
             selectedIcon: Icon(Icons.people),
             label: 'কাস্টমার',
           ),
-          NavigationDestination(
+          const NavigationDestination(
             icon: Icon(Icons.inventory_2_outlined),
             selectedIcon: Icon(Icons.inventory_2),
             label: 'পণ্য তালিকা',
           ),
           NavigationDestination(
-            icon: Icon(Icons.analytics_outlined),
-            selectedIcon: Icon(Icons.analytics),
+            icon: Badge(
+              isLabelVisible: pendingCount > 0,
+              label: Text('$pendingCount'),
+              child: const Icon(Icons.analytics_outlined),
+            ),
+            selectedIcon: const Icon(Icons.analytics),
             label: 'হিসাব',
           ),
         ],

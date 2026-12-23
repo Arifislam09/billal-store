@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/store_models.dart';
 import '../services/reminder_launcher.dart';
 import '../state/store_provider.dart';
+import '../widgets/add_customer_dialog.dart';
 
 class CustomerLedgerScreen extends StatefulWidget {
   final int customerId;
@@ -59,7 +60,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('বর্তমান বাকি: ${formatTaka(customer.dueAmount)}'),
+            Text('নিশ্চিত বাকি: ${formatTaka(customer.dueAmount)}'),
             const SizedBox(height: 12),
             TextField(
               controller: amountCtrl,
@@ -113,75 +114,25 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     }
   }
 
-  Future<void> _sendReminder({
-    required Customer customer,
-    required String storeName,
-    required bool viaWhatsApp,
-  }) async {
-    final msgCtrl = TextEditingController(
-      text: ReminderLauncher.buildReminderMessage(
-        storeName: storeName,
-        customer: customer,
-      ),
-    );
-
-    final send = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          viaWhatsApp ? 'WhatsApp-এ তাগাদা পাঠান' : 'SMS-এ তাগাদা পাঠান',
-        ),
-        content: TextField(
-          controller: msgCtrl,
-          maxLines: 5,
-          decoration: const InputDecoration(
-            labelText: 'বার্তা',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('বাতিল'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.pop(ctx, true),
-            icon: Icon(viaWhatsApp ? Icons.chat : Icons.sms),
-            label: Text(viaWhatsApp ? 'WhatsApp খুলুন' : 'SMS পাঠান'),
-          ),
-        ],
-      ),
-    );
-
-    if (send != true) return;
-    final ok = viaWhatsApp
-        ? await ReminderLauncher.sendWhatsApp(
-            customer: customer,
-            message: msgCtrl.text.trim(),
-          )
-        : await ReminderLauncher.sendSms(
-            customer: customer,
-            message: msgCtrl.text.trim(),
-          );
-    if (!ok && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            viaWhatsApp
-                ? 'ফোনে WhatsApp অ্যাপ খোলা যায়নি'
-                : 'ফোনে SMS অ্যাপ খোলা যায়নি',
-          ),
-        ),
-      );
-    }
-  }
-
   String _formatDate(String iso) {
     final dt = DateTime.tryParse(iso)?.toLocal();
     if (dt == null) return iso;
     final h = dt.hour.toString().padLeft(2, '0');
     final m = dt.minute.toString().padLeft(2, '0');
     return '${dt.day}/${dt.month}/${dt.year} • $h:$m';
+  }
+
+  String _statusLabel(LedgerEntry e) {
+    if (e.isApproved) return 'নিশ্চিত';
+    if (e.isPendingOwner) return 'পেন্ডিং (আপনার অনুমোদন বাকি)';
+    if (e.isPendingCustomer) return 'পেন্ডিং (কাস্টমার OK বাকি)';
+    return 'বাতিল';
+  }
+
+  Color _statusColor(LedgerEntry e) {
+    if (e.isApproved) return Colors.green.shade700;
+    if (e.isRejected) return Colors.red.shade700;
+    return Colors.orange.shade800;
   }
 
   @override
@@ -203,9 +154,9 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
         title: Text(customer.name),
         actions: [
           IconButton(
-            icon: const Icon(Icons.phone),
-            tooltip: 'কল করুন',
-            onPressed: () => ReminderLauncher.callCustomer(customer),
+            icon: const Icon(Icons.pin),
+            tooltip: 'PIN পাঠান',
+            onPressed: () => showCustomerPinInviteDialog(context, customer),
           ),
           IconButton(
             icon: const Icon(Icons.refresh),
@@ -215,15 +166,15 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
       ),
       body: Column(
         children: [
-          // Summary Card
           Container(
             margin: const EdgeInsets.all(12),
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
               gradient: LinearGradient(
-                colors: customer.dueAmount > 0
-                    ? [Colors.red.shade700, Colors.deepOrange.shade600]
-                    : [Colors.teal.shade700, Colors.green.shade700],
+                colors: [
+                  provider.themeChoice.primary,
+                  provider.themeChoice.dark,
+                ],
               ),
               borderRadius: BorderRadius.circular(16),
             ),
@@ -231,25 +182,28 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  customer.phone,
+                  '${customer.phone} • PIN: ${customer.pinCode}',
                   style: const TextStyle(color: Colors.white70, fontSize: 13),
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'বর্তমান বাকি: ${formatTaka(customer.dueAmount)}',
+                  'নিশ্চিত বাকি: ${formatTaka(customer.dueAmount)}',
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 24,
+                    fontSize: 23,
                     fontWeight: FontWeight.bold,
                   ),
                 ),
-                const SizedBox(height: 10),
+                const SizedBox(height: 8),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'মোট বাকি: ${formatTaka(customer.totalBaki)}',
-                      style: const TextStyle(color: Colors.white),
+                      'পেন্ডিং: ${formatTaka(customer.pendingAmount)}',
+                      style: const TextStyle(
+                        color: Colors.amberAccent,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     Text(
                       'মোট জমা: ${formatTaka(customer.totalPaid)}',
@@ -260,41 +214,43 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
               ],
             ),
           ),
-
-          // Action Buttons (WhatsApp, SMS, Payment)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12),
             child: Row(
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _sendReminder(
+                    onPressed: () => ReminderLauncher.sendWhatsApp(
                       customer: customer,
-                      storeName: storeName,
-                      viaWhatsApp: true,
+                      message: ReminderLauncher.buildReminderMessage(
+                        storeName: storeName,
+                        customer: customer,
+                      ),
                     ),
                     icon: const Icon(Icons.chat, color: Colors.green),
                     label: const Text('WhatsApp'),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _sendReminder(
+                    onPressed: () => ReminderLauncher.sendTelegram(
                       customer: customer,
-                      storeName: storeName,
-                      viaWhatsApp: false,
+                      message: ReminderLauncher.buildReminderMessage(
+                        storeName: storeName,
+                        customer: customer,
+                      ),
                     ),
-                    icon: const Icon(Icons.sms, color: Colors.blue),
-                    label: const Text('SMS'),
+                    icon: const Icon(Icons.send, color: Colors.lightBlue),
+                    label: const Text('Telegram'),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 6),
                 Expanded(
                   child: FilledButton.icon(
                     onPressed: () => _recordPaymentDialog(customer),
                     icon: const Icon(Icons.payments),
-                    label: const Text('জমা নিন'),
+                    label: const Text('জমা'),
                   ),
                 ),
               ],
@@ -302,8 +258,6 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
           ),
           const SizedBox(height: 10),
           const Divider(height: 1),
-
-          // Ledger Entries List
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
@@ -321,55 +275,88 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                               ? e.quantity.toInt().toString()
                               : e.quantity.toString();
                           return Card(
-                            child: ListTile(
-                              leading: CircleAvatar(
-                                backgroundColor: e.isPayment
-                                    ? Colors.green.shade50
-                                    : Colors.red.shade50,
-                                child: Icon(
-                                  e.isPayment
-                                      ? Icons.arrow_downward
-                                      : Icons.shopping_bag_outlined,
-                                  color: e.isPayment
-                                      ? Colors.green.shade700
-                                      : Colors.red.shade700,
-                                ),
-                              ),
-                              title: Text(
-                                e.isPayment
-                                    ? 'টাকা জমা'
-                                    : '${e.productName} × $qtyStr',
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              subtitle: Text(
-                                '${_formatDate(e.createdAt)}${e.note.isNotEmpty ? ' • ${e.note}' : ''}',
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                              trailing: Row(
-                                mainAxisSize: MainAxisSize.min,
+                            child: Padding(
+                              padding: const EdgeInsets.all(10),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  Text(
-                                    '${e.isPayment ? '-' : '+'}${formatTaka(e.totalAmount)}',
-                                    style: TextStyle(
-                                      fontWeight: FontWeight.bold,
-                                      fontSize: 15,
-                                      color: e.isPayment
-                                          ? Colors.green.shade700
-                                          : Colors.red.shade700,
-                                    ),
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              e.isPayment
+                                                  ? 'টাকা জমা'
+                                                  : '${e.productName} × $qtyStr',
+                                              style: const TextStyle(
+                                                fontWeight: FontWeight.bold,
+                                              ),
+                                            ),
+                                            Text(
+                                              _formatDate(e.createdAt),
+                                              style: const TextStyle(
+                                                fontSize: 11.5,
+                                                color: Colors.black54,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.end,
+                                        children: [
+                                          Text(
+                                            '${e.isPayment ? '-' : '+'}${formatTaka(e.totalAmount)}',
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.bold,
+                                              fontSize: 15,
+                                              color: e.isPayment
+                                                  ? Colors.green.shade700
+                                                  : Colors.red.shade700,
+                                            ),
+                                          ),
+                                          Text(
+                                            _statusLabel(e),
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.bold,
+                                              color: _statusColor(e),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ],
                                   ),
-                                  IconButton(
-                                    icon: const Icon(
-                                      Icons.delete_outline,
-                                      size: 20,
+                                  if (!e.isApproved && !e.isRejected) ...[
+                                    const SizedBox(height: 6),
+                                    Row(
+                                      children: [
+                                        FilledButton.tonal(
+                                          onPressed: () async {
+                                            await provider.approveEntry(e.id);
+                                            await _loadLedger();
+                                          },
+                                          child: const Text('✓ Approve করুন'),
+                                        ),
+                                        const SizedBox(width: 8),
+                                        TextButton(
+                                          onPressed: () async {
+                                            await provider
+                                                .deleteLedgerEntry(e.id);
+                                            await _loadLedger();
+                                          },
+                                          child: const Text(
+                                            'মুছুন',
+                                            style: TextStyle(color: Colors.red),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    onPressed: () async {
-                                      await provider.deleteLedgerEntry(e.id);
-                                      await _loadLedger();
-                                    },
-                                  ),
+                                  ],
                                 ],
                               ),
                             ),

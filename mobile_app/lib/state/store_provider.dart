@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/material.dart';
 
 import '../models/store_models.dart';
@@ -67,23 +69,41 @@ class StoreProvider extends ChangeNotifier {
   bool offlineMode = false;
   String serverUrl = LocalStore.defaultServerUrl;
   String themeId = 'royal';
+  String role = 'owner'; // 'owner' or 'customer'
+
+  UserProfile? user;
+  List<Product> products = [];
+  List<Customer> customers = [];
+  List<LedgerEntry> pendingApprovals = [];
+  Customer? selectedCustomer;
+  DashboardSummary? summary;
+
+  // Customer portal state
+  Customer? portalCustomer;
+  String portalStoreName = 'বিল্লাল স্টোর';
+  String portalStorePhone = '';
+  List<LedgerEntry> portalEntries = [];
+
+  // Shared multi-item cart
+  final List<CartItem> cart = [];
+
+  StoreProvider() {
+    _api = BillalApiClient(baseUrl: serverUrl);
+  }
 
   AppThemeChoice get themeChoice => appThemeChoices.firstWhere(
         (t) => t.id == themeId,
         orElse: () => appThemeChoices.first,
       );
 
-  UserProfile? user;
-  List<Product> products = [];
-  List<Customer> customers = [];
-  Customer? selectedCustomer;
-  DashboardSummary? summary;
+  bool get isLoggedIn =>
+      role == 'customer' ? portalCustomer != null : user != null;
 
-  StoreProvider() {
-    _api = BillalApiClient(baseUrl: serverUrl);
-  }
+  double get cartTotal =>
+      cart.fold<double>(0, (sum, item) => sum + item.totalAmount);
 
-  bool get isLoggedIn => user != null;
+  double get cartItemCount =>
+      cart.fold<double>(0, (sum, item) => sum + item.quantity);
 
   List<String> get categories {
     const preferredOrder = ['চা', 'সিগারেট', 'পান', 'বিস্কুট', 'অন্যান্য'];
@@ -111,12 +131,24 @@ class StoreProvider extends ChangeNotifier {
     serverUrl = await _local.getServerUrl();
     offlineMode = await _local.isOfflineMode();
     themeId = await _local.getThemeId();
+    role = await _local.getRole();
     _api.baseUrl = serverUrl;
     _api.accessToken = await _local.getToken();
-    user = await _local.getUser();
 
-    if (user != null) {
-      await refreshAll();
+    if (role == 'customer') {
+      portalCustomer = await _local.getPortalCustomer();
+      if (portalCustomer != null) {
+        try {
+          await refreshCustomerPortal();
+        } catch (_) {}
+      }
+    } else {
+      user = await _local.getUser();
+      if (user != null) {
+        try {
+          await refreshAll();
+        } catch (_) {}
+      }
     }
     initialized = true;
     notifyListeners();
@@ -145,9 +177,7 @@ class StoreProvider extends ChangeNotifier {
     if (!RegExp(r'^01[3-9]\d{8}$').hasMatch(phone)) {
       throw ApiException('সঠিক মোবাইল নম্বর দিন (যেমন: 017XXXXXXXX)');
     }
-    if (offlineMode) {
-      return '1234';
-    }
+    if (offlineMode) return '1234';
     final res = await _api.requestOtp(phone);
     return res['debug_otp']?.toString();
   }
@@ -155,10 +185,14 @@ class StoreProvider extends ChangeNotifier {
   Future<void> verifyOtp({
     required String rawPhone,
     required String otp,
+    required String pin,
     String? name,
     String? storeName,
   }) async {
     final phone = normalizeBdPhone(rawPhone);
+    if (!RegExp(r'^\d{4,8}$').hasMatch(pin.trim())) {
+      throw ApiException('PIN অবশ্যই ৪ থেকে ৮ সংখ্যার হতে হবে');
+    }
     if (offlineMode) {
       if (otp.trim() != '1234') {
         throw ApiException('ভুল OTP কোড (অফলাইন/ডেমো কোড: 1234)');
@@ -171,8 +205,10 @@ class StoreProvider extends ChangeNotifier {
             ? storeName!.trim()
             : 'বিল্লাল স্টোর',
       );
-      await _local.saveSession('offline-token', profile);
+      await _local.setOfflineOwnerPin(pin.trim());
+      await _local.saveSession('offline-token', profile, role: 'owner');
       _api.accessToken = 'offline-token';
+      role = 'owner';
       user = profile;
       await refreshAll();
       notifyListeners();
@@ -182,6 +218,7 @@ class StoreProvider extends ChangeNotifier {
     final data = await _api.verifyOtp(
       phone: phone,
       otp: otp.trim(),
+      pin: pin.trim(),
       name: name,
       storeName: storeName,
     );
@@ -190,9 +227,100 @@ class StoreProvider extends ChangeNotifier {
       Map<String, dynamic>.from(data['user'] as Map),
     );
     _api.accessToken = token;
-    await _local.saveSession(token, profile);
+    role = 'owner';
+    await _local.saveSession(token, profile, role: 'owner');
     user = profile;
     await refreshAll();
+    notifyListeners();
+  }
+
+  Future<void> ownerLoginWithPin({
+    required String rawPhone,
+    required String pin,
+  }) async {
+    final phone = normalizeBdPhone(rawPhone);
+    if (!RegExp(r'^01[3-9]\d{8}$').hasMatch(phone)) {
+      throw ApiException('সঠিক মোবাইল নম্বর দিন');
+    }
+    if (offlineMode) {
+      final savedPin = await _local.getOfflineOwnerPin();
+      final savedUser = await _local.getUser();
+      if (savedPin == null || savedUser == null || savedUser.phone != phone) {
+        throw ApiException('প্রথমে OTP দিয়ে PIN সেট করুন');
+      }
+      if (savedPin != pin.trim()) {
+        throw ApiException('ভুল PIN! বিল্লাল-এর সঠিক PIN দিন');
+      }
+      role = 'owner';
+      user = savedUser;
+      await _local.saveSession('offline-token', savedUser, role: 'owner');
+      await refreshAll();
+      notifyListeners();
+      return;
+    }
+
+    final data = await _api.loginWithPin(phone: phone, pin: pin.trim());
+    final token = data['access_token'].toString();
+    final profile = UserProfile.fromJson(
+      Map<String, dynamic>.from(data['user'] as Map),
+    );
+    _api.accessToken = token;
+    role = 'owner';
+    await _local.saveSession(token, profile, role: 'owner');
+    user = profile;
+    await refreshAll();
+    notifyListeners();
+  }
+
+  Future<void> changeOwnerPin({
+    required String currentPin,
+    required String newPin,
+  }) async {
+    if (!RegExp(r'^\d{4,8}$').hasMatch(newPin.trim())) {
+      throw ApiException('নতুন PIN ৪ থেকে ৮ সংখ্যার হতে হবে');
+    }
+    if (offlineMode) {
+      final saved = await _local.getOfflineOwnerPin();
+      if (saved != null && saved != currentPin.trim()) {
+        throw ApiException('বর্তমান PIN সঠিক নয়');
+      }
+      await _local.setOfflineOwnerPin(newPin.trim());
+      return;
+    }
+    await _api.changePin(currentPin: currentPin.trim(), newPin: newPin.trim());
+  }
+
+  Future<void> customerLogin({
+    required String rawPhone,
+    required String pin,
+  }) async {
+    final phone = normalizeBdPhone(rawPhone);
+    if (offlineMode) {
+      final list = await _local.getRawCustomers();
+      final match = list.where((c) => c.phone == phone && c.pinCode == pin.trim());
+      if (match.isEmpty) {
+        throw ApiException('মোবাইল নম্বর বা কাস্টমার PIN সঠিক নয়');
+      }
+      role = 'customer';
+      portalCustomer = match.first;
+      await _local.saveCustomerSession('offline-customer', match.first);
+      await refreshCustomerPortal();
+      notifyListeners();
+      return;
+    }
+
+    final data = await _api.customerLogin(phone: phone, pin: pin.trim());
+    final token = data['access_token'].toString();
+    final cust = Customer.fromJson(
+      Map<String, dynamic>.from(data['customer'] as Map),
+    );
+    _api.accessToken = token;
+    role = 'customer';
+    portalStoreName = (data['store_name'] ?? 'বিল্লাল স্টোর').toString();
+    portalStorePhone = (data['store_phone'] ?? '').toString();
+    portalCustomer = cust;
+    await _local.saveCustomerSession(token, cust);
+    await refreshCustomerPortal();
     notifyListeners();
   }
 
@@ -200,7 +328,10 @@ class StoreProvider extends ChangeNotifier {
     await _local.clearSession();
     _api.accessToken = null;
     user = null;
+    portalCustomer = null;
     selectedCustomer = null;
+    cart.clear();
+    role = 'owner';
     notifyListeners();
   }
 
@@ -214,13 +345,50 @@ class StoreProvider extends ChangeNotifier {
         final fetchedProducts = await _api.getProducts();
         final fetchedCustomers = await _api.getCustomers();
         final fetchedSummary = await _api.getSummary();
+        final fetchedPending = await _api.getPendingApprovals();
         products = fetchedProducts;
         customers = fetchedCustomers;
         summary = fetchedSummary;
+        pendingApprovals = fetchedPending;
         await _local.saveProducts(products);
         await _local.saveRawCustomers(customers);
       }
       _syncSelectedCustomer();
+    } finally {
+      loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshCustomerPortal() async {
+    loading = true;
+    notifyListeners();
+    try {
+      if (offlineMode) {
+        await _loadOfflineState();
+        final id = portalCustomer?.id;
+        if (id != null) {
+          portalCustomer = customers.firstWhere(
+            (c) => c.id == id,
+            orElse: () => portalCustomer!,
+          );
+          final ledger = await _local.getRawLedger();
+          portalEntries = ledger.where((e) => e.customerId == id).toList();
+        }
+      } else {
+        final data = await _api.getCustomerPortalMe();
+        final prods = await _api.getCustomerPortalProducts();
+        portalStoreName = (data['store_name'] ?? 'বিল্লাল স্টোর').toString();
+        portalStorePhone = (data['store_phone'] ?? '').toString();
+        portalCustomer = Customer.fromJson(
+          Map<String, dynamic>.from(data['customer'] as Map),
+        );
+        final list = data['entries'] as List;
+        portalEntries = list
+            .map((e) => LedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+            .toList();
+        products = prods;
+      }
     } finally {
       loading = false;
       notifyListeners();
@@ -235,39 +403,59 @@ class StoreProvider extends ChangeNotifier {
     customers = rawCustomers.map((c) {
       final entries = ledger.where((e) => e.customerId == c.id).toList();
       final totalBaki = entries
-          .where((e) => !e.isPayment)
+          .where((e) => !e.isPayment && e.isApproved)
           .fold<double>(0, (s, e) => s + e.totalAmount);
       final totalPaid = entries
-          .where((e) => e.isPayment)
+          .where((e) => e.isPayment && e.isApproved)
           .fold<double>(0, (s, e) => s + e.totalAmount);
+      final pendingAmount = entries
+          .where((e) => !e.isPayment && (e.isPendingCustomer || e.isPendingOwner))
+          .fold<double>(0, (s, e) => s + e.totalAmount);
+      final pendingOwnerCnt = entries.where((e) => e.isPendingOwner).length;
+      final pendingCustCnt = entries.where((e) => e.isPendingCustomer).length;
       final lastActivity = entries.isNotEmpty ? entries.first.createdAt : null;
+
       return Customer(
         id: c.id,
         name: c.name,
         phone: c.phone,
         whatsappPhone: normalizeWhatsappPhone(c.phone),
+        telegram: c.telegram,
+        preferredChannel: c.preferredChannel,
+        pinCode: c.pinCode,
         address: c.address,
         note: c.note,
         totalBaki: totalBaki,
         totalPaid: totalPaid,
         dueAmount: (totalBaki - totalPaid).clamp(0, double.infinity),
+        pendingAmount: pendingAmount,
+        pendingOwnerCount: pendingOwnerCnt,
+        pendingCustomerCount: pendingCustCnt,
         lastActivity: lastActivity,
+        welcomeMessage:
+            'আসসালামু আলাইকুম ${c.name}, ${user?.storeName ?? 'বিল্লাল স্টোর'}-এ আপনার হিসাব খোলা হয়েছে।\nনম্বর: ${c.phone}\nPIN: ${c.pinCode}',
       );
     }).toList()
       ..sort((a, b) => b.dueAmount.compareTo(a.dueAmount));
 
+    pendingApprovals = ledger.where((e) => e.isPendingOwner).toList();
+
     final todayPrefix = DateTime.now().toIso8601String().substring(0, 10);
     final todayBaki = ledger
-        .where((e) => !e.isPayment && e.createdAt.startsWith(todayPrefix))
+        .where((e) => !e.isPayment && !e.isRejected && e.createdAt.startsWith(todayPrefix))
         .fold<double>(0, (s, e) => s + e.totalAmount);
     final todayPaid = ledger
-        .where((e) => e.isPayment && e.createdAt.startsWith(todayPrefix))
+        .where((e) => e.isPayment && e.isApproved && e.createdAt.startsWith(todayPrefix))
         .fold<double>(0, (s, e) => s + e.totalAmount);
     final totalDue = customers.fold<double>(0, (s, c) => s + c.dueAmount);
+    final pendingTotal =
+        customers.fold<double>(0, (s, c) => s + c.pendingAmount);
 
     summary = DashboardSummary(
       storeName: user?.storeName ?? 'বিল্লাল স্টোর',
       totalDue: totalDue,
+      pendingTotal: pendingTotal,
+      pendingApprovalsCount: pendingApprovals.length,
       todayBaki: todayBaki,
       todayPaid: todayPaid,
       customersWithDue: customers.where((c) => c.dueAmount > 0).length,
@@ -287,9 +475,135 @@ class StoreProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---- CART ACTIONS ----
+  void addToCart(Product product, double quantity) {
+    final idx = cart.indexWhere((c) => c.product.id == product.id);
+    if (idx != -1) {
+      cart[idx].quantity += quantity;
+    } else {
+      cart.add(CartItem(product: product, quantity: quantity));
+    }
+    notifyListeners();
+  }
+
+  void removeCartItemAt(int index) {
+    if (index >= 0 && index < cart.length) {
+      cart.removeAt(index);
+      notifyListeners();
+    }
+  }
+
+  void clearCart() {
+    cart.clear();
+    notifyListeners();
+  }
+
+  Future<void> submitCartBill({String note = ''}) async {
+    if (cart.isEmpty) return;
+
+    if (role == 'customer') {
+      if (offlineMode) {
+        final cust = portalCustomer!;
+        final ledger = await _local.getRawLedger();
+        final now = DateTime.now().toIso8601String();
+        for (final item in cart) {
+          ledger.insert(
+            0,
+            LedgerEntry(
+              id: await _local.nextId(),
+              customerId: cust.id,
+              customerName: cust.name,
+              entryType: 'baki',
+              status: 'pending_owner',
+              createdBy: 'customer',
+              productId: item.product.id,
+              productName: item.product.name,
+              category: item.product.category,
+              subcategory: item.product.subcategory,
+              quantity: item.quantity,
+              unitPrice: item.product.price,
+              totalAmount: item.totalAmount,
+              note: note.trim(),
+              createdAt: now,
+            ),
+          );
+        }
+        await _local.saveRawLedger(ledger);
+        cart.clear();
+        await refreshCustomerPortal();
+        return;
+      }
+
+      await _api.customerSubmitBill(
+        items: cart
+            .map((c) => {
+                  'product_id': c.product.id,
+                  'quantity': c.quantity,
+                })
+            .toList(),
+        note: note,
+      );
+      cart.clear();
+      await refreshCustomerPortal();
+      return;
+    }
+
+    // Owner submitting bill
+    final cust = selectedCustomer;
+    if (cust == null) {
+      throw ApiException('আগে কাস্টমার বাছাই করুন');
+    }
+
+    if (offlineMode) {
+      final ledger = await _local.getRawLedger();
+      final now = DateTime.now().toIso8601String();
+      for (final item in cart) {
+        ledger.insert(
+          0,
+          LedgerEntry(
+            id: await _local.nextId(),
+            customerId: cust.id,
+            customerName: cust.name,
+            entryType: 'baki',
+            status: 'pending_customer',
+            createdBy: 'owner',
+            productId: item.product.id,
+            productName: item.product.name,
+            category: item.product.category,
+            subcategory: item.product.subcategory,
+            quantity: item.quantity,
+            unitPrice: item.product.price,
+            totalAmount: item.totalAmount,
+            note: note.trim(),
+            createdAt: now,
+          ),
+        );
+      }
+      await _local.saveRawLedger(ledger);
+      cart.clear();
+      await refreshAll();
+      return;
+    }
+
+    await _api.submitOwnerBill(
+      customerId: cust.id,
+      items: cart
+          .map((c) => {
+                'product_id': c.product.id,
+                'quantity': c.quantity,
+              })
+          .toList(),
+      note: note,
+    );
+    cart.clear();
+    await refreshAll();
+  }
+
   Future<Customer> createCustomer({
     required String name,
     required String rawPhone,
+    String telegram = '',
+    String preferredChannel = 'whatsapp',
     String address = '',
     String note = '',
   }) async {
@@ -302,11 +616,15 @@ class StoreProvider extends ChangeNotifier {
       if (list.any((c) => c.phone == phone)) {
         throw ApiException('এই মোবাইল নম্বরের কাস্টমার আগে থেকেই আছে');
       }
+      final pin = (1000 + Random().nextInt(9000)).toString();
       final newCustomer = Customer(
         id: await _local.nextId(),
         name: name.trim(),
         phone: phone,
         whatsappPhone: normalizeWhatsappPhone(phone),
+        telegram: telegram.trim(),
+        preferredChannel: preferredChannel,
+        pinCode: pin,
         address: address.trim(),
         note: note.trim(),
       );
@@ -322,6 +640,8 @@ class StoreProvider extends ChangeNotifier {
     final created = await _api.createCustomer(
       name: name.trim(),
       phone: phone,
+      telegram: telegram.trim(),
+      preferredChannel: preferredChannel,
       address: address.trim(),
       note: note.trim(),
     );
@@ -349,49 +669,7 @@ class StoreProvider extends ChangeNotifier {
     await refreshAll();
   }
 
-  /// Immediately records a product into the selected customer's Baki Khata.
-  Future<LedgerEntry> addProductBaki({
-    required Customer customer,
-    required Product product,
-    double quantity = 1,
-    String note = '',
-  }) async {
-    if (offlineMode) {
-      final ledger = await _local.getRawLedger();
-      final entry = LedgerEntry(
-        id: await _local.nextId(),
-        customerId: customer.id,
-        entryType: 'baki',
-        productId: product.id,
-        productName: product.name,
-        category: product.category,
-        subcategory: product.subcategory,
-        quantity: quantity,
-        unitPrice: product.price,
-        totalAmount: product.price * quantity,
-        note: note.trim(),
-        createdAt: DateTime.now().toIso8601String(),
-      );
-      ledger.insert(0, entry);
-      await _local.saveRawLedger(ledger);
-      await refreshAll();
-      return entry;
-    }
-
-    final res = await _api.addBaki(
-      customerId: customer.id,
-      productId: product.id,
-      quantity: quantity,
-      note: note,
-    );
-    final entry = LedgerEntry.fromJson(
-      Map<String, dynamic>.from(res['entry'] as Map),
-    );
-    await refreshAll();
-    return entry;
-  }
-
-  Future<LedgerEntry> addCustomBaki({
+  Future<void> addCustomBaki({
     required Customer customer,
     required String productName,
     required double amount,
@@ -399,38 +677,125 @@ class StoreProvider extends ChangeNotifier {
   }) async {
     if (offlineMode) {
       final ledger = await _local.getRawLedger();
-      final entry = LedgerEntry(
-        id: await _local.nextId(),
-        customerId: customer.id,
-        entryType: 'baki',
-        productId: null,
-        productName: productName.trim(),
-        category: 'অন্যান্য',
-        subcategory: 'কাস্টম',
-        quantity: 1,
-        unitPrice: amount,
-        totalAmount: amount,
-        note: note.trim(),
-        createdAt: DateTime.now().toIso8601String(),
+      ledger.insert(
+        0,
+        LedgerEntry(
+          id: await _local.nextId(),
+          customerId: customer.id,
+          customerName: customer.name,
+          entryType: 'baki',
+          status: 'pending_customer',
+          createdBy: 'owner',
+          productId: null,
+          productName: productName.trim(),
+          category: 'অন্যান্য',
+          subcategory: 'কাস্টম',
+          quantity: 1,
+          unitPrice: amount,
+          totalAmount: amount,
+          note: note.trim(),
+          createdAt: DateTime.now().toIso8601String(),
+        ),
       );
-      ledger.insert(0, entry);
       await _local.saveRawLedger(ledger);
       await refreshAll();
-      return entry;
+      return;
     }
 
-    final res = await _api.addBaki(
+    await _api.submitOwnerBill(
       customerId: customer.id,
-      productName: productName.trim(),
-      unitPrice: amount,
-      quantity: 1,
+      items: [
+        {'product_name': productName.trim(), 'unit_price': amount, 'quantity': 1}
+      ],
       note: note,
     );
-    final entry = LedgerEntry.fromJson(
-      Map<String, dynamic>.from(res['entry'] as Map),
-    );
     await refreshAll();
-    return entry;
+  }
+
+  Future<void> approveEntry(int entryId) async {
+    if (offlineMode) {
+      final ledger = await _local.getRawLedger();
+      final idx = ledger.indexWhere((e) => e.id == entryId);
+      if (idx != -1) {
+        final e = ledger[idx];
+        ledger[idx] = LedgerEntry(
+          id: e.id,
+          customerId: e.customerId,
+          customerName: e.customerName,
+          entryType: e.entryType,
+          billRef: e.billRef,
+          status: 'approved',
+          createdBy: e.createdBy,
+          productId: e.productId,
+          productName: e.productName,
+          category: e.category,
+          subcategory: e.subcategory,
+          quantity: e.quantity,
+          unitPrice: e.unitPrice,
+          totalAmount: e.totalAmount,
+          note: e.note,
+          createdAt: e.createdAt,
+        );
+        await _local.saveRawLedger(ledger);
+      }
+      await refreshAll();
+      return;
+    }
+    await _api.approveEntry(entryId);
+    await refreshAll();
+  }
+
+  Future<void> rejectEntry(int entryId) async {
+    if (offlineMode) {
+      final ledger = await _local.getRawLedger();
+      final idx = ledger.indexWhere((e) => e.id == entryId);
+      if (idx != -1) {
+        final e = ledger[idx];
+        ledger[idx] = LedgerEntry(
+          id: e.id,
+          customerId: e.customerId,
+          customerName: e.customerName,
+          entryType: e.entryType,
+          billRef: e.billRef,
+          status: 'rejected',
+          createdBy: e.createdBy,
+          productId: e.productId,
+          productName: e.productName,
+          category: e.category,
+          subcategory: e.subcategory,
+          quantity: e.quantity,
+          unitPrice: e.unitPrice,
+          totalAmount: e.totalAmount,
+          note: e.note,
+          createdAt: e.createdAt,
+        );
+        await _local.saveRawLedger(ledger);
+      }
+      await refreshAll();
+      return;
+    }
+    await _api.rejectEntry(entryId);
+    await refreshAll();
+  }
+
+  Future<void> customerConfirmEntry(int entryId) async {
+    if (offlineMode) {
+      await approveEntry(entryId);
+      await refreshCustomerPortal();
+      return;
+    }
+    await _api.customerConfirmEntry(entryId);
+    await refreshCustomerPortal();
+  }
+
+  Future<void> customerRejectEntry(int entryId) async {
+    if (offlineMode) {
+      await rejectEntry(entryId);
+      await refreshCustomerPortal();
+      return;
+    }
+    await _api.customerRejectEntry(entryId);
+    await refreshCustomerPortal();
   }
 
   Future<void> recordPayment({
@@ -446,6 +811,8 @@ class StoreProvider extends ChangeNotifier {
           id: await _local.nextId(),
           customerId: customerId,
           entryType: 'payment',
+          status: 'approved',
+          createdBy: 'owner',
           productId: null,
           productName: 'টাকা জমা',
           category: 'জমা',
@@ -582,7 +949,7 @@ class StoreProvider extends ChangeNotifier {
         name: name.trim(),
         storeName: storeName.trim(),
       );
-      await _local.saveSession('offline-token', updated);
+      await _local.saveSession('offline-token', updated, role: 'owner');
       user = updated;
       await refreshAll();
       return;
@@ -592,7 +959,7 @@ class StoreProvider extends ChangeNotifier {
       storeName: storeName.trim(),
     );
     final token = _api.accessToken ?? '';
-    await _local.saveSession(token, updated);
+    await _local.saveSession(token, updated, role: 'owner');
     user = updated;
     await refreshAll();
   }

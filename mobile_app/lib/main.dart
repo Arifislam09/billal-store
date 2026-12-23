@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import 'screens/customer_portal_screen.dart';
 import 'screens/home_shell.dart';
 import 'screens/login_screen.dart';
 import 'state/store_provider.dart';
@@ -40,9 +41,11 @@ class BillalStoreApp extends StatelessWidget {
           ? const Scaffold(
               body: Center(child: CircularProgressIndicator()),
             )
-          : provider.isLoggedIn
-              ? const HomeShell()
-              : const LoginScreen(),
+          : !provider.isLoggedIn
+              ? const LoginScreen()
+              : provider.role == 'customer'
+                  ? const CustomerPortalScreen()
+                  : const HomeShell(),
     );
   }
 }

@@ -62,6 +62,7 @@ class BillalApiClient {
   Future<Map<String, dynamic>> verifyOtp({
     required String phone,
     required String otp,
+    required String pin,
     String? name,
     String? storeName,
   }) async {
@@ -72,10 +73,53 @@ class BillalApiClient {
           body: jsonEncode({
             'phone': phone,
             'otp': otp,
+            'pin': pin,
             if (name != null && name.isNotEmpty) 'name': name,
             if (storeName != null && storeName.isNotEmpty)
               'store_name': storeName,
           }),
+        )
+        .timeout(const Duration(seconds: 10));
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<Map<String, dynamic>> loginWithPin({
+    required String phone,
+    required String pin,
+  }) async {
+    final res = await http
+        .post(
+          _uri('/auth/login-pin'),
+          headers: _headers,
+          body: jsonEncode({'phone': phone, 'pin': pin}),
+        )
+        .timeout(const Duration(seconds: 10));
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<void> changePin({
+    required String currentPin,
+    required String newPin,
+  }) async {
+    final res = await http
+        .post(
+          _uri('/auth/change-pin'),
+          headers: _headers,
+          body: jsonEncode({'current_pin': currentPin, 'new_pin': newPin}),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
+  Future<Map<String, dynamic>> customerLogin({
+    required String phone,
+    required String pin,
+  }) async {
+    final res = await http
+        .post(
+          _uri('/auth/customer-login'),
+          headers: _headers,
+          body: jsonEncode({'phone': phone, 'pin': pin}),
         )
         .timeout(const Duration(seconds: 10));
     return Map<String, dynamic>.from(_decode(res) as Map);
@@ -174,6 +218,8 @@ class BillalApiClient {
   Future<Customer> createCustomer({
     required String name,
     required String phone,
+    String telegram = '',
+    String preferredChannel = 'whatsapp',
     String address = '',
     String note = '',
   }) async {
@@ -184,6 +230,8 @@ class BillalApiClient {
           body: jsonEncode({
             'name': name,
             'phone': phone,
+            'telegram': telegram,
+            'preferred_channel': preferredChannel,
             'address': address,
             'note': note,
           }),
@@ -206,33 +254,47 @@ class BillalApiClient {
     return Map<String, dynamic>.from(_decode(res) as Map);
   }
 
-  Future<Map<String, dynamic>> addBaki({
+  Future<Map<String, dynamic>> submitOwnerBill({
     required int customerId,
-    int? productId,
-    String? productName,
-    String category = 'অন্যান্য',
-    String subcategory = 'সাধারণ',
-    double? unitPrice,
-    double quantity = 1,
+    required List<Map<String, dynamic>> items,
     String note = '',
   }) async {
     final res = await http
         .post(
-          _uri('/baki'),
+          _uri('/bills'),
           headers: _headers,
           body: jsonEncode({
             'customer_id': customerId,
-            if (productId != null) 'product_id': productId,
-            if (productName != null) 'product_name': productName,
-            'category': category,
-            'subcategory': subcategory,
-            if (unitPrice != null) 'unit_price': unitPrice,
-            'quantity': quantity,
+            'items': items,
             'note': note,
           }),
         )
         .timeout(const Duration(seconds: 10));
     return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<List<LedgerEntry>> getPendingApprovals() async {
+    final res = await http
+        .get(_uri('/pending-approvals'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    final list = _decode(res) as List;
+    return list
+        .map((e) => LedgerEntry.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<void> approveEntry(int entryId) async {
+    final res = await http
+        .post(_uri('/ledger/$entryId/approve'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
+  Future<void> rejectEntry(int entryId) async {
+    final res = await http
+        .post(_uri('/ledger/$entryId/reject'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
   }
 
   Future<Map<String, dynamic>> addPayment({
@@ -271,5 +333,51 @@ class BillalApiClient {
     return DashboardSummary.fromJson(
       Map<String, dynamic>.from(_decode(res) as Map),
     );
+  }
+
+  // Customer Portal APIs
+  Future<Map<String, dynamic>> getCustomerPortalMe() async {
+    final res = await http
+        .get(_uri('/customer-portal/me'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<List<Product>> getCustomerPortalProducts() async {
+    final res = await http
+        .get(_uri('/customer-portal/products'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    final list = _decode(res) as List;
+    return list
+        .map((e) => Product.fromJson(Map<String, dynamic>.from(e as Map)))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> customerSubmitBill({
+    required List<Map<String, dynamic>> items,
+    String note = '',
+  }) async {
+    final res = await http
+        .post(
+          _uri('/customer-portal/bills'),
+          headers: _headers,
+          body: jsonEncode({'items': items, 'note': note}),
+        )
+        .timeout(const Duration(seconds: 10));
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
+
+  Future<void> customerConfirmEntry(int entryId) async {
+    final res = await http
+        .post(_uri('/customer-portal/ledger/$entryId/confirm'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
+  Future<void> customerRejectEntry(int entryId) async {
+    final res = await http
+        .post(_uri('/customer-portal/ledger/$entryId/reject'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
   }
 }

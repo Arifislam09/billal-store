@@ -5,7 +5,9 @@ import 'package:provider/provider.dart';
 import '../models/store_models.dart';
 import '../state/store_provider.dart';
 import '../widgets/add_customer_dialog.dart';
+import '../widgets/cart_dock.dart';
 import '../widgets/product_visual.dart';
+import '../widgets/qty_popup_dialog.dart';
 import 'customer_ledger_screen.dart';
 
 class QuickBakiScreen extends StatefulWidget {
@@ -19,8 +21,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
   String _selectedCategory = 'সব';
   String _selectedSubcategory = 'সব';
   String _searchQuery = '';
-  double _selectedQty = 1;
-  bool _qtyPanelOpen = false;
+  String _custFilter = '';
   final _searchCtrl = TextEditingController();
 
   @override
@@ -29,226 +30,49 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
     super.dispose();
   }
 
-  String _qtyLabel(double q) {
-    if (q == q.roundToDouble()) return q.toInt().toString();
-    return q.toStringAsFixed(1);
-  }
-
-  Future<void> _pickCustomerSheet(StoreProvider provider) async {
-    String filter = '';
-    await showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) {
-          final filtered = provider.customers.where((c) {
-            if (filter.isEmpty) return true;
-            return c.name.toLowerCase().contains(filter.toLowerCase()) ||
-                c.phone.contains(filter);
-          }).toList();
-          final primary = provider.themeChoice.primary;
-
-          return DraggableScrollableSheet(
-            initialChildSize: 0.72,
-            minChildSize: 0.45,
-            maxChildSize: 0.92,
-            expand: false,
-            builder: (_, scrollCtrl) => Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                children: [
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Text(
-                          'কাস্টমার বাছাই করুন',
-                          style: TextStyle(
-                            fontSize: 18,
-                            fontWeight: FontWeight.bold,
-                          ),
-                        ),
-                      ),
-                      FilledButton.icon(
-                        onPressed: () async {
-                          Navigator.pop(ctx);
-                          await showAddCustomerDialog(context);
-                        },
-                        icon: const Icon(Icons.person_add),
-                        label: const Text('নতুন'),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 12),
-                  TextField(
-                    decoration: const InputDecoration(
-                      hintText: 'নাম বা নম্বর দিয়ে খুঁজুন...',
-                      prefixIcon: Icon(Icons.search),
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    onChanged: (v) => setModalState(() => filter = v.trim()),
-                  ),
-                  const SizedBox(height: 10),
-                  Expanded(
-                    child: filtered.isEmpty
-                        ? const Center(
-                            child: Text(
-                              'কোনো কাস্টমার পাওয়া যায়নি। নতুন যোগ করুন।',
-                            ),
-                          )
-                        : ListView.separated(
-                            controller: scrollCtrl,
-                            itemCount: filtered.length,
-                            separatorBuilder: (_, __) =>
-                                const Divider(height: 1),
-                            itemBuilder: (_, i) {
-                              final c = filtered[i];
-                              final selected =
-                                  provider.selectedCustomer?.id == c.id;
-                              return ListTile(
-                                selected: selected,
-                                leading: CircleAvatar(
-                                  backgroundColor: selected
-                                      ? primary
-                                      : provider.themeChoice.soft,
-                                  child: Text(
-                                    c.name.isNotEmpty ? c.name[0] : 'ক',
-                                    style: TextStyle(
-                                      color: selected ? Colors.white : primary,
-                                      fontWeight: FontWeight.bold,
-                                    ),
-                                  ),
-                                ),
-                                title: Text(
-                                  c.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                                subtitle: Text(c.phone),
-                                trailing: Text(
-                                  formatTaka(c.dueAmount),
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    color: c.dueAmount > 0
-                                        ? Colors.red.shade700
-                                        : Colors.green.shade700,
-                                  ),
-                                ),
-                                onTap: () {
-                                  provider.selectCustomer(c);
-                                  Navigator.pop(ctx);
-                                },
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   Future<void> _tapProduct(StoreProvider provider, Product product) async {
-    var customer = provider.selectedCustomer;
-    if (customer == null) {
+    if (provider.selectedCustomer == null) {
       if (provider.customers.isEmpty) {
-        customer = await showAddCustomerDialog(context);
-        if (customer == null) return;
+        final created = await showAddCustomerDialog(context);
+        if (created == null) return;
       } else {
-        await _pickCustomerSheet(provider);
-        customer = provider.selectedCustomer;
-        if (customer == null) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('আগে উপরে থেকে কাস্টমার বাছাই করুন'),
+          ),
+        );
+        return;
       }
     }
 
-    final quantity = _selectedQty;
-    HapticFeedback.lightImpact();
-    try {
-      final entry = await provider.addProductBaki(
-        customer: customer,
-        product: product,
-        quantity: quantity,
-      );
-      if (!mounted) return;
-      setState(() {
-        _selectedQty = 1;
-        _qtyPanelOpen = false;
-      });
-      final qtyLabel = _qtyLabel(quantity);
-      ScaffoldMessenger.of(context).hideCurrentSnackBar();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          duration: const Duration(seconds: 3),
-          content: Text(
-            '${product.name} × $qtyLabel (${formatTaka(entry.totalAmount)}) — ${customer.name}-এর বাকিতে যোগ হয়েছে',
-          ),
-          action: SnackBarAction(
-            label: 'বাতিল',
-            onPressed: () {
-              provider.deleteLedgerEntry(entry.id);
-            },
-          ),
-        ),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
-      );
-    }
-  }
+    if (!mounted) return;
+    final qty = await showProductQtyPopup(
+      context,
+      product: product,
+      themeChoice: provider.themeChoice,
+    );
+    if (qty == null || qty <= 0) return;
 
-  Future<void> _showCustomQtyDialog() async {
-    final qtyCtrl = TextEditingController(text: _qtyLabel(_selectedQty));
-    final qty = await showDialog<double>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('পরিমাণ লিখুন'),
-        content: TextField(
-          controller: qtyCtrl,
-          autofocus: true,
-          keyboardType: const TextInputType.numberWithOptions(decimal: true),
-          decoration: const InputDecoration(
-            labelText: 'কয়টি / কতটুকু?',
-            border: OutlineInputBorder(),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('বাতিল'),
-          ),
-          FilledButton(
-            onPressed: () {
-              final parsed = double.tryParse(qtyCtrl.text.trim());
-              if (parsed != null && parsed > 0) {
-                Navigator.pop(ctx, parsed);
-              }
-            },
-            child: const Text('সেট করুন'),
-          ),
-        ],
+    HapticFeedback.lightImpact();
+    provider.addToCart(product, qty);
+    if (!mounted) return;
+    final qtyStr =
+        qty == qty.roundToDouble() ? qty.toInt().toString() : qty.toString();
+    ScaffoldMessenger.of(context).hideCurrentSnackBar();
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        content: Text('${product.name} × $qtyStr বিলের তালিকায় যোগ হয়েছে'),
       ),
     );
-    if (qty != null) {
-      setState(() {
-        _selectedQty = qty;
-        _qtyPanelOpen = false;
-      });
-    }
   }
 
   Future<void> _showCustomBakiDialog(StoreProvider provider) async {
     final customer = provider.selectedCustomer;
     if (customer == null) {
-      await _pickCustomerSheet(provider);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('আগে কাস্টমার বাছাই করুন')),
+      );
       return;
     }
     final nameCtrl = TextEditingController();
@@ -302,7 +126,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                 amount: amount,
               );
             },
-            child: const Text('যোগ করুন'),
+            child: const Text('বিল যোগ করুন'),
           ),
         ],
       ),
@@ -340,12 +164,26 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
       return true;
     }).toList();
 
+    final filteredCustomers = provider.customers.where((c) {
+      if (_custFilter.isEmpty) return true;
+      return c.name.toLowerCase().contains(_custFilter.toLowerCase()) ||
+          c.phone.contains(_custFilter);
+    }).toList();
+
     final selected = provider.selectedCustomer;
 
     return Scaffold(
       appBar: AppBar(
         title: Text(provider.user?.storeName ?? 'বিল্লাল স্টোর'),
         actions: [
+          TextButton.icon(
+            onPressed: () => _showCustomBakiDialog(provider),
+            icon: const Icon(Icons.edit_note, color: Colors.white),
+            label: const Text(
+              'কাস্টম',
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
           IconButton(
             tooltip: 'রিফ্রেশ',
             icon: const Icon(Icons.refresh),
@@ -353,235 +191,239 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
           ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _showCustomBakiDialog(provider),
-        icon: const Icon(Icons.edit_note),
-        label: const Text('কাস্টম বাকি'),
-      ),
       body: Column(
         children: [
-          // Active Customer Banner
+          // Upgraded Customer Selector Card
           Container(
-            margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: selected != null
-                  ? themeChoice.soft
-                  : Colors.orange.shade50,
-              borderRadius: BorderRadius.circular(14),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(16),
               border: Border.all(
                 color: selected != null
                     ? themeChoice.primary
                     : Colors.orange.shade400,
+                width: 1.5,
               ),
-            ),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  backgroundColor: selected != null
-                      ? themeChoice.primary
-                      : Colors.orange.shade700,
-                  child: Icon(
-                    selected != null ? Icons.person : Icons.person_search,
-                    color: Colors.white,
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: selected == null
-                      ? const Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'কাস্টমার বাছাই করুন',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                fontSize: 15,
-                              ),
-                            ),
-                            Text(
-                              'নিচের তালিকা থেকে ১ ট্যাপে কাস্টমার বাছাই করুন',
-                              style: TextStyle(fontSize: 12),
-                            ),
-                          ],
-                        )
-                      : InkWell(
-                          onTap: () {
-                            Navigator.push(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => CustomerLedgerScreen(
-                                  customerId: selected.id,
-                                ),
-                              ),
-                            );
-                          },
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                selected.name,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 16,
-                                ),
-                              ),
-                              Text(
-                                '${selected.phone}  •  মোট বাকি: ${formatTaka(selected.dueAmount)}',
-                                style: TextStyle(
-                                  fontSize: 12.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: selected.dueAmount > 0
-                                      ? Colors.red.shade800
-                                      : themeChoice.dark,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                ),
-                FilledButton.tonal(
-                  onPressed: () => _pickCustomerSheet(provider),
-                  child: Text(selected == null ? 'বাছাই' : 'খুঁজুন'),
+              boxShadow: const [
+                BoxShadow(
+                  color: Colors.black12,
+                  blurRadius: 6,
+                  offset: Offset(0, 2),
                 ),
               ],
-            ),
-          ),
-
-          // 1-Tap Quick Customer Horizontal Strip
-          SizedBox(
-            height: 40,
-            child: ListView.separated(
-              padding: const EdgeInsets.symmetric(horizontal: 12),
-              scrollDirection: Axis.horizontal,
-              itemCount: provider.customers.length + 1,
-              separatorBuilder: (_, __) => const SizedBox(width: 6),
-              itemBuilder: (_, i) {
-                if (i == provider.customers.length) {
-                  return ActionChip(
-                    avatar: const Icon(Icons.person_add, size: 16),
-                    label: const Text('+ নতুন কাস্টমার'),
-                    onPressed: () => showAddCustomerDialog(context),
-                  );
-                }
-                final c = provider.customers[i];
-                final isSelected = selected?.id == c.id;
-                return ChoiceChip(
-                  label: Text('${c.name} (${formatTaka(c.dueAmount)})'),
-                  selected: isSelected,
-                  onSelected: (_) => provider.selectCustomer(c),
-                );
-              },
-            ),
-          ),
-
-          // Top Quantity Selector Bar (Default 1, tap to open choices)
-          Container(
-            margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              color: Colors.white,
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: Colors.grey.shade300),
             ),
             child: Column(
               children: [
                 Row(
                   children: [
-                    InkWell(
-                      onTap: () =>
-                          setState(() => _qtyPanelOpen = !_qtyPanelOpen),
-                      borderRadius: BorderRadius.circular(10),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
+                    CircleAvatar(
+                      backgroundColor: selected != null
+                          ? themeChoice.primary
+                          : Colors.orange.shade700,
+                      child: Text(
+                        selected != null && selected.name.isNotEmpty
+                            ? selected.name[0]
+                            : '?',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
                         ),
-                        decoration: BoxDecoration(
-                          color: themeChoice.soft,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: themeChoice.primary),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              'পরিমাণ: ${_qtyLabel(_selectedQty)}',
-                              style: TextStyle(
-                                fontWeight: FontWeight.bold,
-                                color: themeChoice.dark,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: selected == null
+                          ? const Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'কাস্টমার বাছাই করুন',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 15,
+                                  ),
+                                ),
+                                Text(
+                                  'নিচের কার্ডে চাপুন বা নতুন যোগ করুন',
+                                  style: TextStyle(fontSize: 11.5),
+                                ),
+                              ],
+                            )
+                          : InkWell(
+                              onTap: () {
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => CustomerLedgerScreen(
+                                      customerId: selected.id,
+                                    ),
+                                  ),
+                                );
+                              },
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Flexible(
+                                        child: Text(
+                                          selected.name,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontWeight: FontWeight.bold,
+                                            fontSize: 15.5,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 1,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey.shade100,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          selected.preferredChannel ==
+                                                  'telegram'
+                                              ? 'Telegram'
+                                              : 'WhatsApp',
+                                          style: const TextStyle(fontSize: 10),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  Text(
+                                    'নিশ্চিত: ${formatTaka(selected.dueAmount)}'
+                                    '${selected.pendingAmount > 0 ? ' • পেন্ডিং: ${formatTaka(selected.pendingAmount)}' : ''}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w700,
+                                      color: selected.dueAmount > 0
+                                          ? Colors.red.shade700
+                                          : themeChoice.dark,
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                            const SizedBox(width: 4),
-                            Icon(
-                              _qtyPanelOpen
-                                  ? Icons.arrow_drop_up
-                                  : Icons.arrow_drop_down,
-                              color: themeChoice.dark,
+                    ),
+                    if (selected != null)
+                      FilledButton.tonal(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) =>
+                                  CustomerLedgerScreen(customerId: selected.id),
                             ),
-                          ],
-                        ),
+                          );
+                        },
+                        child: const Text('খাতা'),
                       ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () {
-                        if (_selectedQty > 1) {
-                          setState(() => _selectedQty = _selectedQty - 1);
-                        }
-                      },
-                      icon: const Icon(Icons.remove_circle_outline),
-                    ),
-                    Text(
-                      _qtyLabel(_selectedQty),
-                      style: const TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 16,
-                      ),
-                    ),
-                    IconButton(
-                      visualDensity: VisualDensity.compact,
-                      onPressed: () =>
-                          setState(() => _selectedQty = _selectedQty + 1),
-                      icon: const Icon(Icons.add_circle_outline),
-                    ),
                   ],
                 ),
-                if (_qtyPanelOpen) ...[
-                  const Divider(height: 10),
-                  Wrap(
-                    spacing: 6,
-                    runSpacing: 4,
-                    children: [
-                      ...[1, 2, 3, 4, 5, 10].map(
-                        (n) => ChoiceChip(
-                          label: Text(n == 1 ? '1 (ডিফল্ট)' : '$n'),
-                          selected: _selectedQty == n.toDouble(),
-                          onSelected: (_) => setState(() {
-                            _selectedQty = n.toDouble();
-                            _qtyPanelOpen = false;
-                          }),
-                        ),
-                      ),
-                      ActionChip(
-                        label: const Text('অন্য পরিমাণ'),
-                        onPressed: _showCustomQtyDialog,
-                      ),
-                    ],
+                const SizedBox(height: 8),
+                TextField(
+                  decoration: InputDecoration(
+                    hintText: 'কাস্টমার নাম/নম্বর দিয়ে ফিল্টার...',
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
                   ),
-                ],
+                  onChanged: (v) => setState(() => _custFilter = v.trim()),
+                ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  height: 46,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: filteredCustomers.length + 1,
+                    separatorBuilder: (_, __) => const SizedBox(width: 6),
+                    itemBuilder: (_, i) {
+                      if (i == filteredCustomers.length) {
+                        return OutlinedButton.icon(
+                          onPressed: () => showAddCustomerDialog(context),
+                          icon: const Icon(Icons.person_add, size: 16),
+                          label: const Text('+ নতুন'),
+                          style: OutlinedButton.styleFrom(
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(12),
+                            ),
+                          ),
+                        );
+                      }
+                      final c = filteredCustomers[i];
+                      final isSel = selected?.id == c.id;
+                      return InkWell(
+                        onTap: () => provider.selectCustomer(c),
+                        borderRadius: BorderRadius.circular(12),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isSel
+                                ? themeChoice.primary
+                                : const Color(0xFFF8FAFC),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: isSel
+                                  ? themeChoice.primary
+                                  : Colors.grey.shade300,
+                            ),
+                          ),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                c.name,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 12.5,
+                                  color: isSel ? Colors.white : Colors.black87,
+                                ),
+                              ),
+                              Text(
+                                '${formatTaka(c.dueAmount)}${c.pendingAmount > 0 ? ' (+${formatTaka(c.pendingAmount)})' : ''}',
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: isSel
+                                      ? Colors.white70
+                                      : Colors.black54,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
               ],
             ),
           ),
 
-          // Search Box
+          // Product Search Box
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
             child: TextField(
               controller: _searchCtrl,
               decoration: InputDecoration(
-                hintText: 'পণ্য খুঁজুন (যেমন: দুধ চা, বেনসন, পান, টোস্ট)...',
+                hintText: 'পণ্য খুঁজুন (দুধ চা, বেনসন, পান, টোস্ট)...',
                 prefixIcon: const Icon(Icons.search),
                 suffixIcon: _searchQuery.isNotEmpty
                     ? IconButton(
@@ -648,12 +490,12 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
 
           const SizedBox(height: 4),
 
-          // Product Tap Grid with Pictures
+          // Product Tap Grid
           Expanded(
             child: visibleProducts.isEmpty
                 ? const Center(child: Text('কোনো পণ্য পাওয়া যায়নি'))
                 : GridView.builder(
-                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 84),
+                    padding: const EdgeInsets.fromLTRB(12, 4, 12, 16),
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
@@ -701,22 +543,11 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                                         ),
                                       ),
                                     ),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: themeChoice.soft,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        '× ${_qtyLabel(_selectedQty)}',
-                                        style: TextStyle(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.bold,
-                                          color: themeChoice.dark,
-                                        ),
+                                    Text(
+                                      p.unit,
+                                      style: const TextStyle(
+                                        fontSize: 10.5,
+                                        color: Colors.black54,
                                       ),
                                     ),
                                   ],
@@ -737,10 +568,10 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                                       MainAxisAlignment.spaceBetween,
                                   children: [
                                     Text(
-                                      '${formatTaka(p.price)} / ${p.unit}',
+                                      formatTaka(p.price),
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        fontSize: 13.5,
+                                        fontSize: 14,
                                         color: themeChoice.primary,
                                       ),
                                     ),
@@ -759,6 +590,8 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                     },
                   ),
           ),
+
+          const CartDock(),
         ],
       ),
     );

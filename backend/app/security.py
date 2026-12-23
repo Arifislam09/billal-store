@@ -1,4 +1,4 @@
-"""Phone normalization, OTP generation, and signed bearer token helpers."""
+"""Phone normalization, PIN/OTP hashing, and signed bearer token helpers."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ import json
 import re
 import secrets
 import time
-from typing import Any
+from typing import Any, Optional
 
 from app.config import settings
 
@@ -29,7 +29,7 @@ def normalize_bd_phone(raw_phone: str) -> str:
 
 
 def to_whatsapp_phone(local_phone: str) -> str:
-    """Convert 01XXXXXXXXX to international digits 8801XXXXXXXXX for WhatsApp."""
+    """Convert 01XXXXXXXXX to international digits 8801XXXXXXXXX for WhatsApp/Telegram."""
     digits = re.sub(r"\D", "", local_phone or "")
     if digits.startswith("01") and len(digits) == 11:
         return "88" + digits
@@ -43,20 +43,54 @@ def generate_otp(length: int = 4) -> str:
     return "".join(str(secrets.randbelow(10)) for _ in range(length))
 
 
+def generate_pin(length: int = 4) -> str:
+    """Generate a numeric 4-digit PIN (1000-9999)."""
+    if length == 4:
+        return str(1000 + secrets.randbelow(9000))
+    return "".join(str(secrets.randbelow(10)) for _ in range(length))
+
+
 def hash_otp(phone: str, otp: str) -> str:
     """Hash OTP bound to the normalized phone number."""
     payload = f"{phone}:{otp}:{settings.secret_key}".encode("utf-8")
     return hashlib.sha256(payload).hexdigest()
 
 
+def hash_pin(phone: str, pin: str) -> str:
+    """Hash a user or customer PIN bound to their normalized phone number."""
+    clean_pin = (pin or "").strip()
+    if not re.fullmatch(r"\d{4,8}", clean_pin):
+        raise ValueError("PIN অবশ্যই ৪ থেকে ৮ সংখ্যার হতে হবে")
+    salt = f"{phone}:{settings.secret_key}".encode("utf-8")
+    dk = hashlib.pbkdf2_hmac("sha256", clean_pin.encode("utf-8"), salt, 50_000)
+    return dk.hex()
+
+
+def verify_pin(phone: str, pin: str, pin_hash: str) -> bool:
+    """Verify a PIN against a stored PBKDF2 hash."""
+    if not pin_hash:
+        return False
+    try:
+        candidate = hash_pin(phone, pin)
+    except ValueError:
+        return False
+    return hmac.compare_digest(candidate, pin_hash)
+
+
 def create_access_token(
-    user_id: int, phone: str, ttl_seconds: int = 60 * 60 * 24 * 90
+    subject_id: int,
+    phone: str,
+    role: str = "owner",
+    owner_id: Optional[int] = None,
+    ttl_seconds: int = 60 * 60 * 24 * 365,
 ) -> str:
-    """Create an HMAC-SHA256 signed bearer token."""
+    """Create a long-lived HMAC-SHA256 signed bearer token for one-time phone login."""
     header = {"alg": "HS256", "typ": "JWT"}
     payload = {
-        "sub": user_id,
+        "sub": subject_id,
         "phone": phone,
+        "role": role,
+        "owner_id": owner_id if owner_id is not None else subject_id,
         "iat": int(time.time()),
         "exp": int(time.time()) + ttl_seconds,
     }

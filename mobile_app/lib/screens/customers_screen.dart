@@ -23,22 +23,22 @@ class _CustomersScreenState extends State<CustomersScreen> {
   Future<void> _sendQuickReminder({
     required Customer customer,
     required String storeName,
-    required bool viaWhatsApp,
+    required String channel,
   }) async {
     final msg = ReminderLauncher.buildReminderMessage(
       storeName: storeName,
       customer: customer,
     );
-    final ok = viaWhatsApp
-        ? await ReminderLauncher.sendWhatsApp(customer: customer, message: msg)
-        : await ReminderLauncher.sendSms(customer: customer, message: msg);
+    final ok = channel == 'telegram'
+        ? await ReminderLauncher.sendTelegram(customer: customer, message: msg)
+        : await ReminderLauncher.sendWhatsApp(customer: customer, message: msg);
     if (!ok && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            viaWhatsApp
-                ? 'WhatsApp খোলা যায়নি'
-                : 'SMS অ্যাপ খোলা যায়নি',
+            channel == 'telegram'
+                ? 'Telegram খোলা যায়নি'
+                : 'WhatsApp খোলা যায়নি',
           ),
         ),
       );
@@ -51,7 +51,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
     final storeName = provider.user?.storeName ?? 'বিল্লাল স্টোর';
 
     final filtered = provider.customers.where((c) {
-      if (_dueOnly && c.dueAmount <= 0) return false;
+      if (_dueOnly && c.dueAmount <= 0 && c.pendingAmount <= 0) return false;
       if (_search.isNotEmpty) {
         final q = _search.toLowerCase();
         return c.name.toLowerCase().contains(q) || c.phone.contains(q);
@@ -76,7 +76,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
       ),
       body: Column(
         children: [
-          // Summary Strip
           Container(
             margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
@@ -96,7 +95,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      'মোট পাওনা বাকি',
+                      'নিশ্চিত পাওনা বাকি',
                       style: TextStyle(color: Colors.white70, fontSize: 12),
                     ),
                     Text(
@@ -113,8 +112,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
                   crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Text(
-                      'বাকি আছে: ${provider.summary?.customersWithDue ?? 0} জন',
-                      style: const TextStyle(color: Colors.white, fontSize: 13),
+                      'পেন্ডিং: ${formatTaka(provider.summary?.pendingTotal ?? 0)}',
+                      style: const TextStyle(
+                        color: Colors.amberAccent,
+                        fontSize: 13,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     Text(
                       'মোট কাস্টমার: ${provider.customers.length} জন',
@@ -129,7 +132,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
             ),
           ),
 
-          // Search + Filter
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
             child: Row(
@@ -137,7 +139,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                 Expanded(
                   child: TextField(
                     decoration: InputDecoration(
-                      hintText: 'নাম বা মোবাইল নম্বর খুঁজুন...',
+                      hintText: 'নাম বা নম্বর খুঁজুন...',
                       prefixIcon: const Icon(Icons.search),
                       border: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(12),
@@ -157,7 +159,6 @@ class _CustomersScreenState extends State<CustomersScreen> {
             ),
           ),
 
-          // Customer List
           Expanded(
             child: filtered.isEmpty
                 ? const Center(
@@ -193,18 +194,39 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                     ),
                                   ),
                                 ),
-                                title: Text(
-                                  c.name,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 16,
-                                  ),
+                                title: Row(
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        c.name,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.bold,
+                                          fontSize: 16,
+                                        ),
+                                      ),
+                                    ),
+                                    if (c.pinCode.isNotEmpty) ...[
+                                      const SizedBox(width: 6),
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.grey.shade100,
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: Text(
+                                          'PIN: ${c.pinCode}',
+                                          style: const TextStyle(fontSize: 10),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
-                                subtitle: Text(
-                                  c.address.isNotEmpty
-                                      ? '${c.phone} • ${c.address}'
-                                      : c.phone,
-                                ),
+                                subtitle: Text(c.phone),
                                 trailing: Column(
                                   mainAxisAlignment: MainAxisAlignment.center,
                                   crossAxisAlignment: CrossAxisAlignment.end,
@@ -213,17 +235,21 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                       formatTaka(c.dueAmount),
                                       style: TextStyle(
                                         fontWeight: FontWeight.bold,
-                                        fontSize: 16,
+                                        fontSize: 15.5,
                                         color: c.dueAmount > 0
                                             ? Colors.red.shade700
                                             : Colors.green.shade700,
                                       ),
                                     ),
-                                    const Text(
-                                      'বাকি',
+                                    Text(
+                                      c.pendingAmount > 0
+                                          ? 'পেন্ডিং: ${formatTaka(c.pendingAmount)}'
+                                          : 'নিশ্চিত',
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: Colors.black54,
+                                        color: c.pendingAmount > 0
+                                            ? Colors.orange.shade800
+                                            : Colors.black54,
                                       ),
                                     ),
                                   ],
@@ -246,11 +272,11 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                     onPressed: () => _sendQuickReminder(
                                       customer: c,
                                       storeName: storeName,
-                                      viaWhatsApp: true,
+                                      channel: 'whatsapp',
                                     ),
                                     icon: const Icon(
                                       Icons.chat,
-                                      size: 18,
+                                      size: 17,
                                       color: Colors.green,
                                     ),
                                     label: const Text('WhatsApp'),
@@ -259,14 +285,14 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                     onPressed: () => _sendQuickReminder(
                                       customer: c,
                                       storeName: storeName,
-                                      viaWhatsApp: false,
+                                      channel: 'telegram',
                                     ),
                                     icon: const Icon(
-                                      Icons.sms,
-                                      size: 18,
-                                      color: Colors.blue,
+                                      Icons.send,
+                                      size: 17,
+                                      color: Colors.lightBlue,
                                     ),
-                                    label: const Text('SMS'),
+                                    label: const Text('Telegram'),
                                   ),
                                   const Spacer(),
                                   FilledButton.tonalIcon(
@@ -275,7 +301,7 @@ class _CustomersScreenState extends State<CustomersScreen> {
                                       widget.onJumpToQuickBaki();
                                     },
                                     icon: const Icon(Icons.add_shopping_cart,
-                                        size: 18),
+                                        size: 17),
                                     label: const Text('বাকি তুলুন'),
                                   ),
                                 ],

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -16,14 +17,22 @@ from app.config import settings
 from app.database import ensure_owner_seeded, get_db, init_db
 from app.schemas import (
     BakiCreateIn,
+    BillItemIn,
+    BillSubmitIn,
+    BillSubmitOut,
     CategorySummaryOut,
+    ChangePinIn,
+    CustomerAuthOut,
     CustomerIn,
     CustomerLedgerOut,
+    CustomerLoginIn,
     CustomerOut,
+    CustomerPortalOut,
     CustomerUpdateIn,
     DashboardSummaryOut,
     LedgerActionOut,
     LedgerEntryOut,
+    OwnerPinLoginIn,
     PaymentCreateIn,
     ProductIn,
     ProductOut,
@@ -38,10 +47,13 @@ from app.schemas import (
 from app.security import (
     create_access_token,
     generate_otp,
+    generate_pin,
     hash_otp,
+    hash_pin,
     normalize_bd_phone,
     to_whatsapp_phone,
     verify_access_token,
+    verify_pin,
 )
 
 
@@ -53,8 +65,8 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="বিল্লাল স্টোর (Billal Store) API",
-    version="1.0.0",
-    description="দোকানের বাকির খাতা, পণ্য তালিকা ও কাস্টমার ম্যানেজমেন্ট API",
+    version="2.0.0",
+    description="দোকানের বাকির খাতা, কাস্টমার পিন লগইন ও দুই-পক্ষের অনুমোদন API",
     lifespan=lifespan,
 )
 
@@ -67,10 +79,7 @@ app.add_middleware(
 )
 
 
-async def get_current_user(
-    authorization: Optional[str] = Header(default=None),
-) -> dict[str, Any]:
-    """Authenticate bearer token and return the shopkeeper record."""
+def _decode_bearer(authorization: Optional[str]) -> dict[str, Any]:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -78,17 +87,28 @@ async def get_current_user(
         )
     token = authorization.split(" ", 1)[1].strip()
     try:
-        payload = verify_access_token(token)
-        user_id = int(payload["sub"])
+        return verify_access_token(token)
     except Exception as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="সেশন মেয়াদ শেষ হয়েছে, আবার লগইন করুন",
         ) from exc
 
+
+async def get_current_user(
+    authorization: Optional[str] = Header(default=None),
+) -> dict[str, Any]:
+    """Authenticate bearer token and return the shopkeeper (owner) record."""
+    payload = _decode_bearer(authorization)
+    if payload.get("role", "owner") != "owner":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="শুধুমাত্র দোকানদার এই অপশন ব্যবহার করতে পারবেন",
+        )
+    user_id = int(payload["sub"])
     async with get_db() as db:
         cur = await db.execute(
-            "SELECT id, phone, name, store_name FROM users WHERE id = ?",
+            "SELECT id, phone, name, store_name, pin_hash FROM users WHERE id = ?",
             (user_id,),
         )
         row = await cur.fetchone()
@@ -96,6 +116,37 @@ async def get_current_user(
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="ব্যবহারকারী পাওয়া যায়নি",
+            )
+        return dict(row)
+
+
+async def get_current_customer(
+    authorization: Optional[str] = Header(default=None),
+) -> dict[str, Any]:
+    """Authenticate bearer token and return the logged-in customer record."""
+    payload = _decode_bearer(authorization)
+    if payload.get("role") != "customer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="কাস্টমার অ্যাকাউন্ট দিয়ে লগইন করুন",
+        )
+    customer_id = int(payload["sub"])
+    owner_id = int(payload["owner_id"])
+    async with get_db() as db:
+        cur = await db.execute(
+            """
+            SELECT c.*, u.store_name, u.phone AS store_phone
+            FROM customers c
+            JOIN users u ON u.id = c.owner_id
+            WHERE c.id = ? AND c.owner_id = ?
+            """,
+            (customer_id, owner_id),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="কাস্টমার অ্যাকাউন্ট পাওয়া যায়নি",
             )
         return dict(row)
 
@@ -115,10 +166,15 @@ def _row_to_product(row: aiosqlite.Row) -> ProductOut:
 
 
 def _row_to_ledger_entry(row: aiosqlite.Row) -> LedgerEntryOut:
+    keys = row.keys()
     return LedgerEntryOut(
         id=row["id"],
         customer_id=row["customer_id"],
+        customer_name=str(row["customer_name"]) if "customer_name" in keys else "",
         entry_type=row["entry_type"],
+        bill_ref=str(row["bill_ref"]) if "bill_ref" in keys else "",
+        status=str(row["status"]) if "status" in keys else "approved",
+        created_by=str(row["created_by"]) if "created_by" in keys else "owner",
         product_id=row["product_id"],
         product_name=row["product_name"],
         category=row["category"],
@@ -131,26 +187,80 @@ def _row_to_ledger_entry(row: aiosqlite.Row) -> LedgerEntryOut:
     )
 
 
+def _build_welcome_message(
+    store_name: str, name: str, phone: str, pin_code: str
+) -> str:
+    return (
+        f"আসসালামু আলাইকুম {name}, {store_name}-এ আপনার বাকির হিসাব অ্যাকাউন্ট খোলা হয়েছে।\n"
+        f"লগইন নম্বর: {phone}\n"
+        f"আপনার গোপন PIN: {pin_code}\n"
+        "এই নম্বর ও PIN দিয়ে একবার লগইন করলেই আপনার প্রতিদিনের বাকি ও বিল দেখতে এবং অনুমোদন করতে পারবেন।"
+    )
+
+
+def _customer_from_aggregate_row(
+    row: aiosqlite.Row, store_name: str = "বিল্লাল স্টোর"
+) -> CustomerOut:
+    keys = row.keys()
+    total_baki = round(float(row["total_baki"]), 2)
+    total_paid = round(float(row["total_paid"]), 2)
+    pending_amount = round(float(row["pending_amount"]), 2)
+    pin_code = str(row["pin_code"]) if "pin_code" in keys else ""
+    return CustomerOut(
+        id=row["id"],
+        name=row["name"],
+        phone=row["phone"],
+        whatsapp_phone=to_whatsapp_phone(row["phone"]),
+        telegram=str(row["telegram"]) if "telegram" in keys else "",
+        preferred_channel=(
+            str(row["preferred_channel"]) if "preferred_channel" in keys else "whatsapp"
+        ),
+        pin_code=pin_code,
+        address=row["address"],
+        note=row["note"],
+        total_baki=total_baki,
+        total_paid=total_paid,
+        due_amount=round(max(0.0, total_baki - total_paid), 2),
+        pending_amount=pending_amount,
+        pending_owner_count=int(row["pending_owner_count"]),
+        pending_customer_count=int(row["pending_customer_count"]),
+        last_activity=row["last_activity"],
+        welcome_message=_build_welcome_message(
+            store_name, row["name"], row["phone"], pin_code
+        ),
+    )
+
+
+CUSTOMER_AGGREGATE_SELECT = """
+    SELECT
+        c.id,
+        c.name,
+        c.phone,
+        c.telegram,
+        c.preferred_channel,
+        c.pin_code,
+        c.address,
+        c.note,
+        COALESCE(SUM(CASE WHEN l.entry_type = 'baki' AND l.status = 'approved' THEN l.total_amount ELSE 0 END), 0) AS total_baki,
+        COALESCE(SUM(CASE WHEN l.entry_type = 'payment' AND l.status = 'approved' THEN l.total_amount ELSE 0 END), 0) AS total_paid,
+        COALESCE(SUM(CASE WHEN l.entry_type = 'baki' AND l.status IN ('pending_customer', 'pending_owner') THEN l.total_amount ELSE 0 END), 0) AS pending_amount,
+        COALESCE(SUM(CASE WHEN l.status = 'pending_owner' THEN 1 ELSE 0 END), 0) AS pending_owner_count,
+        COALESCE(SUM(CASE WHEN l.status = 'pending_customer' THEN 1 ELSE 0 END), 0) AS pending_customer_count,
+        MAX(l.created_at) AS last_activity
+    FROM customers c
+    LEFT JOIN ledger_entries l
+        ON l.customer_id = c.id AND l.owner_id = c.owner_id
+"""
+
+
 async def _fetch_customer_with_balance(
-    db: aiosqlite.Connection, owner_id: int, customer_id: int
+    db: aiosqlite.Connection,
+    owner_id: int,
+    customer_id: int,
+    store_name: str = "বিল্লাল স্টোর",
 ) -> CustomerOut:
     cur = await db.execute(
-        """
-        SELECT
-            c.id,
-            c.name,
-            c.phone,
-            c.address,
-            c.note,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'baki' THEN l.total_amount ELSE 0 END), 0) AS total_baki,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'payment' THEN l.total_amount ELSE 0 END), 0) AS total_paid,
-            MAX(l.created_at) AS last_activity
-        FROM customers c
-        LEFT JOIN ledger_entries l
-            ON l.customer_id = c.id AND l.owner_id = c.owner_id
-        WHERE c.owner_id = ? AND c.id = ?
-        GROUP BY c.id
-        """,
+        f"{CUSTOMER_AGGREGATE_SELECT} WHERE c.owner_id = ? AND c.id = ? GROUP BY c.id",
         (owner_id, customer_id),
     )
     row = await cur.fetchone()
@@ -159,20 +269,7 @@ async def _fetch_customer_with_balance(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="কাস্টমার পাওয়া যায়নি",
         )
-    total_baki = round(float(row["total_baki"]), 2)
-    total_paid = round(float(row["total_paid"]), 2)
-    return CustomerOut(
-        id=row["id"],
-        name=row["name"],
-        phone=row["phone"],
-        whatsapp_phone=to_whatsapp_phone(row["phone"]),
-        address=row["address"],
-        note=row["note"],
-        total_baki=total_baki,
-        total_paid=total_paid,
-        due_amount=round(max(0.0, total_baki - total_paid), 2),
-        last_activity=row["last_activity"],
-    )
+    return _customer_from_aggregate_row(row, store_name=store_name)
 
 
 def _build_reminder_message(store_name: str, customer: CustomerOut) -> str:
@@ -181,9 +278,17 @@ def _build_reminder_message(store_name: str, customer: CustomerOut) -> str:
         if customer.due_amount == int(customer.due_amount)
         else f"{customer.due_amount:.2f}"
     )
+    pending_part = ""
+    if customer.pending_amount > 0:
+        p_str = (
+            f"{int(customer.pending_amount)}"
+            if customer.pending_amount == int(customer.pending_amount)
+            else f"{customer.pending_amount:.2f}"
+        )
+        pending_part = f" (এবং অনুমোদনের অপেক্ষায় {p_str} টাকা)"
     return (
         f"আসসালামু আলাইকুম {customer.name}, "
-        f"{store_name}-এ আপনার মোট বাকি {due_str} টাকা। "
+        f"{store_name}-এ আপনার নিশ্চিত বাকি {due_str} টাকা{pending_part}। "
         "অনুগ্রহ করে সুবিধামতো বাকি টাকা পরিশোধ করার অনুরোধ রইল। ধন্যবাদ।"
     )
 
@@ -205,9 +310,7 @@ async def serve_manifest() -> FileResponse:
 
 @app.get("/sw.js", include_in_schema=False)
 async def serve_sw() -> FileResponse:
-    return FileResponse(
-        STATIC_DIR / "sw.js", media_type="application/javascript"
-    )
+    return FileResponse(STATIC_DIR / "sw.js", media_type="application/javascript")
 
 
 @app.get("/icon.svg", include_in_schema=False)
@@ -231,6 +334,12 @@ async def request_otp(body: RequestOtpIn) -> RequestOtpOut:
     expires_at = int(time.time()) + settings.otp_expiry_minutes * 60
 
     async with get_db() as db:
+        u_cur = await db.execute(
+            "SELECT pin_hash FROM users WHERE phone = ?", (phone,)
+        )
+        u_row = await u_cur.fetchone()
+        has_pin = bool(u_row and u_row["pin_hash"])
+
         await db.execute(
             """
             INSERT INTO otp_codes (phone, otp_hash, expires_at, attempts)
@@ -248,6 +357,7 @@ async def request_otp(body: RequestOtpIn) -> RequestOtpOut:
         phone=phone,
         message=f"{phone} নম্বরে OTP পাঠানো হয়েছে",
         expires_in_seconds=settings.otp_expiry_minutes * 60,
+        has_pin=has_pin,
         debug_otp=otp if settings.debug_return_otp else None,
     )
 
@@ -256,6 +366,7 @@ async def request_otp(body: RequestOtpIn) -> RequestOtpOut:
 async def verify_otp(body: VerifyOtpIn) -> VerifyOtpOut:
     try:
         phone = normalize_bd_phone(body.phone)
+        pin_hashed = hash_pin(phone, body.pin)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -266,9 +377,7 @@ async def verify_otp(body: VerifyOtpIn) -> VerifyOtpOut:
         )
         otp_row = await cur.fetchone()
         if not otp_row:
-            raise HTTPException(
-                status_code=400, detail="প্রথমে OTP কোড পাঠান"
-            )
+            raise HTTPException(status_code=400, detail="প্রথমে OTP কোড পাঠান")
         if int(otp_row["expires_at"]) < int(time.time()):
             raise HTTPException(
                 status_code=400, detail="OTP-এর মেয়াদ শেষ, আবার চেষ্টা করুন"
@@ -300,8 +409,8 @@ async def verify_otp(body: VerifyOtpIn) -> VerifyOtpOut:
                 body.store_name or "বিল্লাল স্টোর"
             ).strip() or "বিল্লাল স্টোর"
             ins = await db.execute(
-                "INSERT INTO users (phone, name, store_name) VALUES (?, ?, ?)",
-                (phone, name, store_name),
+                "INSERT INTO users (phone, name, store_name, pin_hash) VALUES (?, ?, ?, ?)",
+                (phone, name, store_name, pin_hashed),
             )
             await db.commit()
             user_id = int(ins.lastrowid)
@@ -314,16 +423,142 @@ async def verify_otp(body: VerifyOtpIn) -> VerifyOtpOut:
         else:
             user_data = dict(user_row)
             user_id = int(user_data["id"])
+            await db.execute(
+                "UPDATE users SET pin_hash = ? WHERE id = ?", (pin_hashed, user_id)
+            )
+            await db.commit()
 
         await ensure_owner_seeded(db, user_id)
 
-    token = create_access_token(user_id=user_id, phone=phone)
-    return VerifyOtpOut(access_token=token, user=UserOut(**user_data))
+    token = create_access_token(subject_id=user_id, phone=phone, role="owner")
+    return VerifyOtpOut(
+        access_token=token, role="owner", user=UserOut(**user_data, has_pin=True)
+    )
+
+
+@app.post("/auth/login-pin", response_model=VerifyOtpOut)
+async def login_with_pin(body: OwnerPinLoginIn) -> VerifyOtpOut:
+    """Authenticate shopkeeper using mobile number + secret PIN."""
+    try:
+        phone = normalize_bd_phone(body.phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT id, phone, name, store_name, pin_hash FROM users WHERE phone = ?",
+            (phone,),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(
+                status_code=404,
+                detail="এই নম্বরে দোকানদার অ্যাকাউন্ট নেই — প্রথমে নতুন পিন সেট করুন",
+            )
+        if not row["pin_hash"]:
+            raise HTTPException(
+                status_code=400,
+                detail="এই অ্যাকাউন্টে PIN সেট করা নেই — OTP দিয়ে PIN সেট করুন",
+            )
+        if not verify_pin(phone, body.pin, row["pin_hash"]):
+            raise HTTPException(
+                status_code=401,
+                detail="ভুল PIN! বিল্লাল-এর সঠিক PIN ছাড়া প্রবেশ করা যাবে না",
+            )
+        await ensure_owner_seeded(db, int(row["id"]))
+        user_out = UserOut(
+            id=row["id"],
+            phone=row["phone"],
+            name=row["name"],
+            store_name=row["store_name"],
+            has_pin=True,
+        )
+
+    token = create_access_token(subject_id=user_out.id, phone=phone, role="owner")
+    return VerifyOtpOut(access_token=token, role="owner", user=user_out)
+
+
+@app.post("/auth/change-pin")
+async def change_owner_pin(
+    body: ChangePinIn, user: dict[str, Any] = Depends(get_current_user)
+) -> dict[str, str]:
+    if user.get("pin_hash") and not verify_pin(
+        user["phone"], body.current_pin, user["pin_hash"]
+    ):
+        raise HTTPException(status_code=401, detail="বর্তমান PIN সঠিক নয়")
+    try:
+        new_hash = hash_pin(user["phone"], body.new_pin)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    async with get_db() as db:
+        await db.execute(
+            "UPDATE users SET pin_hash = ? WHERE id = ?", (new_hash, user["id"])
+        )
+        await db.commit()
+    return {"message": "আপনার PIN সফলভাবে পরিবর্তন হয়েছে"}
+
+
+@app.post("/auth/customer-login", response_model=CustomerAuthOut)
+async def customer_pin_login(body: CustomerLoginIn) -> CustomerAuthOut:
+    """Authenticate a customer using their WhatsApp/Telegram mobile number and PIN."""
+    try:
+        phone = normalize_bd_phone(body.phone)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    async with get_db() as db:
+        cur = await db.execute(
+            """
+            SELECT c.id, c.owner_id, c.pin_hash, u.store_name, u.phone AS store_phone
+            FROM customers c
+            JOIN users u ON u.id = c.owner_id
+            WHERE c.phone = ?
+            """,
+            (phone,),
+        )
+        rows = await cur.fetchall()
+        matched = None
+        for r in rows:
+            if verify_pin(phone, body.pin, r["pin_hash"]):
+                matched = r
+                break
+
+        if not matched:
+            raise HTTPException(
+                status_code=401,
+                detail="মোবাইল নম্বর বা কাস্টমার PIN সঠিক নয়",
+            )
+
+        customer = await _fetch_customer_with_balance(
+            db,
+            int(matched["owner_id"]),
+            int(matched["id"]),
+            store_name=matched["store_name"],
+        )
+
+    token = create_access_token(
+        subject_id=int(matched["id"]),
+        phone=phone,
+        role="customer",
+        owner_id=int(matched["owner_id"]),
+    )
+    return CustomerAuthOut(
+        access_token=token,
+        store_name=matched["store_name"],
+        store_phone=matched["store_phone"],
+        customer=customer,
+    )
 
 
 @app.get("/auth/me", response_model=UserOut)
 async def get_me(user: dict[str, Any] = Depends(get_current_user)) -> UserOut:
-    return UserOut(**user)
+    return UserOut(
+        id=user["id"],
+        phone=user["phone"],
+        name=user["name"],
+        store_name=user["store_name"],
+        has_pin=bool(user.get("pin_hash")),
+    )
 
 
 @app.patch("/auth/me", response_model=UserOut)
@@ -343,6 +578,7 @@ async def update_me(
         phone=user["phone"],
         name=new_name,
         store_name=new_store,
+        has_pin=bool(user.get("pin_hash")),
     )
 
 
@@ -532,28 +768,14 @@ async def list_customers(
     due_only: bool = Query(default=False),
     user: dict[str, Any] = Depends(get_current_user),
 ) -> list[CustomerOut]:
-    sql = """
-        SELECT
-            c.id,
-            c.name,
-            c.phone,
-            c.address,
-            c.note,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'baki' THEN l.total_amount ELSE 0 END), 0) AS total_baki,
-            COALESCE(SUM(CASE WHEN l.entry_type = 'payment' THEN l.total_amount ELSE 0 END), 0) AS total_paid,
-            MAX(l.created_at) AS last_activity
-        FROM customers c
-        LEFT JOIN ledger_entries l
-            ON l.customer_id = c.id AND l.owner_id = c.owner_id
-        WHERE c.owner_id = ?
-    """
+    sql = f"{CUSTOMER_AGGREGATE_SELECT} WHERE c.owner_id = ?"
     params: list[Any] = [user["id"]]
     if search:
         sql += " AND (c.name LIKE ? OR c.phone LIKE ?)"
         q = f"%{search.strip()}%"
         params.extend([q, q])
 
-    sql += " GROUP BY c.id ORDER BY (total_baki - total_paid) DESC, c.name ASC"
+    sql += " GROUP BY c.id ORDER BY pending_owner_count DESC, (total_baki - total_paid) DESC, c.name ASC"
 
     async with get_db() as db:
         cur = await db.execute(sql, params)
@@ -561,25 +783,10 @@ async def list_customers(
 
     results: list[CustomerOut] = []
     for row in rows:
-        total_baki = round(float(row["total_baki"]), 2)
-        total_paid = round(float(row["total_paid"]), 2)
-        due_amount = round(max(0.0, total_baki - total_paid), 2)
-        if due_only and due_amount <= 0:
+        cust = _customer_from_aggregate_row(row, store_name=user["store_name"])
+        if due_only and cust.due_amount <= 0 and cust.pending_amount <= 0:
             continue
-        results.append(
-            CustomerOut(
-                id=row["id"],
-                name=row["name"],
-                phone=row["phone"],
-                whatsapp_phone=to_whatsapp_phone(row["phone"]),
-                address=row["address"],
-                note=row["note"],
-                total_baki=total_baki,
-                total_paid=total_paid,
-                due_amount=due_amount,
-                last_activity=row["last_activity"],
-            )
-        )
+        results.append(cust)
     return results
 
 
@@ -592,17 +799,27 @@ async def create_customer(
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    pin_code = generate_pin(4)
+    pin_hashed = hash_pin(phone, pin_code)
+
     async with get_db() as db:
         try:
             cur = await db.execute(
                 """
-                INSERT INTO customers (owner_id, name, phone, address, note)
-                VALUES (?, ?, ?, ?, ?)
+                INSERT INTO customers (
+                    owner_id, name, phone, telegram, preferred_channel,
+                    pin_code, pin_hash, address, note
+                )
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     user["id"],
                     body.name.strip(),
                     phone,
+                    body.telegram.strip(),
+                    body.preferred_channel,
+                    pin_code,
+                    pin_hashed,
                     body.address.strip(),
                     body.note.strip(),
                 ),
@@ -614,9 +831,33 @@ async def create_customer(
                 detail="এই মোবাইল নম্বরের কাস্টমার আগে থেকেই আছে",
             ) from exc
         customer = await _fetch_customer_with_balance(
-            db, user["id"], int(cur.lastrowid)
+            db, user["id"], int(cur.lastrowid), store_name=user["store_name"]
         )
     return customer
+
+
+@app.post("/customers/{customer_id}/reset-pin", response_model=CustomerOut)
+async def reset_customer_pin(
+    customer_id: int, user: dict[str, Any] = Depends(get_current_user)
+) -> CustomerOut:
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT phone FROM customers WHERE id = ? AND owner_id = ?",
+            (customer_id, user["id"]),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="কাস্টমার পাওয়া যায়নি")
+        pin_code = generate_pin(4)
+        pin_hashed = hash_pin(row["phone"], pin_code)
+        await db.execute(
+            "UPDATE customers SET pin_code = ?, pin_hash = ? WHERE id = ? AND owner_id = ?",
+            (pin_code, pin_hashed, customer_id, user["id"]),
+        )
+        await db.commit()
+        return await _fetch_customer_with_balance(
+            db, user["id"], customer_id, store_name=user["store_name"]
+        )
 
 
 @app.patch("/customers/{customer_id}", response_model=CustomerOut)
@@ -635,13 +876,26 @@ async def update_customer(
             raise HTTPException(status_code=404, detail="কাস্টমার পাওয়া যায়নি")
 
         phone = existing["phone"]
+        pin_hash = existing["pin_hash"]
         if body.phone is not None:
             try:
                 phone = normalize_bd_phone(body.phone)
             except ValueError as exc:
                 raise HTTPException(status_code=400, detail=str(exc)) from exc
+            if existing["pin_code"]:
+                pin_hash = hash_pin(phone, existing["pin_code"])
 
         name = body.name.strip() if body.name is not None else existing["name"]
+        telegram = (
+            body.telegram.strip()
+            if body.telegram is not None
+            else existing["telegram"]
+        )
+        preferred_channel = (
+            body.preferred_channel
+            if body.preferred_channel is not None
+            else existing["preferred_channel"]
+        )
         address = (
             body.address.strip()
             if body.address is not None
@@ -653,10 +907,21 @@ async def update_customer(
             await db.execute(
                 """
                 UPDATE customers
-                SET name = ?, phone = ?, address = ?, note = ?
+                SET name = ?, phone = ?, telegram = ?, preferred_channel = ?,
+                    pin_hash = ?, address = ?, note = ?
                 WHERE id = ? AND owner_id = ?
                 """,
-                (name, phone, address, note, customer_id, user["id"]),
+                (
+                    name,
+                    phone,
+                    telegram,
+                    preferred_channel,
+                    pin_hash,
+                    address,
+                    note,
+                    customer_id,
+                    user["id"],
+                ),
             )
             await db.commit()
         except aiosqlite.IntegrityError as exc:
@@ -666,7 +931,7 @@ async def update_customer(
             ) from exc
 
         customer = await _fetch_customer_with_balance(
-            db, user["id"], customer_id
+            db, user["id"], customer_id, store_name=user["store_name"]
         )
     return customer
 
@@ -692,13 +957,15 @@ async def get_customer_ledger(
 ) -> CustomerLedgerOut:
     async with get_db() as db:
         customer = await _fetch_customer_with_balance(
-            db, user["id"], customer_id
+            db, user["id"], customer_id, store_name=user["store_name"]
         )
         cur = await db.execute(
             """
-            SELECT * FROM ledger_entries
-            WHERE owner_id = ? AND customer_id = ?
-            ORDER BY id DESC
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.owner_id = ? AND l.customer_id = ?
+            ORDER BY l.id DESC
             """,
             (user["id"], customer_id),
         )
@@ -710,22 +977,29 @@ async def get_customer_ledger(
     )
 
 
-@app.post("/baki", response_model=LedgerActionOut, status_code=201)
-async def add_baki_entry(
-    body: BakiCreateIn, user: dict[str, Any] = Depends(get_current_user)
-) -> LedgerActionOut:
-    async with get_db() as db:
-        await _fetch_customer_with_balance(db, user["id"], body.customer_id)
+async def _insert_bill_items(
+    db: aiosqlite.Connection,
+    owner_id: int,
+    customer_id: int,
+    items: list[BillItemIn],
+    note: str,
+    created_by: str,
+    entry_status: str,
+) -> tuple[str, list[LedgerEntryOut], float]:
+    bill_ref = f"B{int(time.time())}{secrets.token_hex(2).upper()}"
+    inserted_ids: list[int] = []
+    grand_total = 0.0
 
-        product_name = (body.product_name or "").strip()
-        category = body.category.strip()
-        subcategory = body.subcategory.strip()
-        unit_price = body.unit_price
+    for item in items:
+        product_name = (item.product_name or "").strip()
+        category = item.category.strip()
+        subcategory = item.subcategory.strip()
+        unit_price = item.unit_price
 
-        if body.product_id is not None:
+        if item.product_id is not None:
             p_cur = await db.execute(
                 "SELECT * FROM products WHERE id = ? AND owner_id = ?",
-                (body.product_id, user["id"]),
+                (item.product_id, owner_id),
             )
             prod = await p_cur.fetchone()
             if not prod:
@@ -738,51 +1012,126 @@ async def add_baki_entry(
 
         if not product_name or unit_price is None:
             raise HTTPException(
-                status_code=400,
-                detail="পণ্যের নাম এবং দাম উল্লেখ করুন",
+                status_code=400, detail="পণ্যের নাম এবং দাম উল্লেখ করুন"
             )
 
-        total_amount = round(float(unit_price) * float(body.quantity), 2)
+        total_amount = round(float(unit_price) * float(item.quantity), 2)
         if total_amount <= 0:
             raise HTTPException(
                 status_code=400, detail="মোট টাকা ০-এর বেশি হতে হবে"
             )
 
+        grand_total += total_amount
         cur = await db.execute(
             """
             INSERT INTO ledger_entries (
-                owner_id, customer_id, entry_type, product_id,
-                product_name, category, subcategory,
+                owner_id, customer_id, entry_type, bill_ref, status, created_by,
+                product_id, product_name, category, subcategory,
                 quantity, unit_price, total_amount, note
             )
-            VALUES (?, ?, 'baki', ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, 'baki', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                user["id"],
-                body.customer_id,
-                body.product_id,
+                owner_id,
+                customer_id,
+                bill_ref,
+                entry_status,
+                created_by,
+                item.product_id,
                 product_name,
                 category,
                 subcategory,
-                float(body.quantity),
+                float(item.quantity),
                 float(unit_price),
                 total_amount,
-                body.note.strip(),
+                note.strip(),
             ),
         )
-        await db.commit()
+        inserted_ids.append(int(cur.lastrowid))
 
-        e_cur = await db.execute(
-            "SELECT * FROM ledger_entries WHERE id = ?", (cur.lastrowid,)
-        )
-        entry_row = await e_cur.fetchone()
-        customer = await _fetch_customer_with_balance(
-            db, user["id"], body.customer_id
-        )
-
-    return LedgerActionOut(
-        entry=_row_to_ledger_entry(entry_row), customer=customer
+    await db.commit()
+    placeholders = ",".join("?" for _ in inserted_ids)
+    e_cur = await db.execute(
+        f"""
+        SELECT l.*, c.name AS customer_name
+        FROM ledger_entries l
+        JOIN customers c ON c.id = l.customer_id
+        WHERE l.id IN ({placeholders})
+        ORDER BY l.id DESC
+        """,
+        inserted_ids,
     )
+    rows = await e_cur.fetchall()
+    return (
+        bill_ref,
+        [_row_to_ledger_entry(r) for r in rows],
+        round(grand_total, 2),
+    )
+
+
+@app.post("/bills", response_model=BillSubmitOut, status_code=201)
+async def submit_owner_bill(
+    body: BillSubmitIn, user: dict[str, Any] = Depends(get_current_user)
+) -> BillSubmitOut:
+    """Owner submits one or more items as a timestamped bill (pending customer OK)."""
+    if body.customer_id is None:
+        raise HTTPException(status_code=400, detail="কাস্টমার বাছাই করুন")
+    async with get_db() as db:
+        await _fetch_customer_with_balance(
+            db, user["id"], body.customer_id, store_name=user["store_name"]
+        )
+        bill_ref, entries, grand_total = await _insert_bill_items(
+            db=db,
+            owner_id=user["id"],
+            customer_id=body.customer_id,
+            items=body.items,
+            note=body.note,
+            created_by="owner",
+            entry_status="pending_customer",
+        )
+        customer = await _fetch_customer_with_balance(
+            db, user["id"], body.customer_id, store_name=user["store_name"]
+        )
+    return BillSubmitOut(
+        bill_ref=bill_ref,
+        entries=entries,
+        customer=customer,
+        total_amount=grand_total,
+        status="pending_customer",
+    )
+
+
+@app.post("/baki", response_model=LedgerActionOut, status_code=201)
+async def add_baki_entry(
+    body: BakiCreateIn, user: dict[str, Any] = Depends(get_current_user)
+) -> LedgerActionOut:
+    """Single-item owner Baki entry (created as pending customer confirmation)."""
+    async with get_db() as db:
+        await _fetch_customer_with_balance(
+            db, user["id"], body.customer_id, store_name=user["store_name"]
+        )
+        _, entries, _ = await _insert_bill_items(
+            db=db,
+            owner_id=user["id"],
+            customer_id=body.customer_id,
+            items=[
+                BillItemIn(
+                    product_id=body.product_id,
+                    product_name=body.product_name,
+                    category=body.category,
+                    subcategory=body.subcategory,
+                    unit_price=body.unit_price,
+                    quantity=body.quantity,
+                )
+            ],
+            note=body.note,
+            created_by="owner",
+            entry_status="pending_customer",
+        )
+        customer = await _fetch_customer_with_balance(
+            db, user["id"], body.customer_id, store_name=user["store_name"]
+        )
+    return LedgerActionOut(entry=entries[0], customer=customer)
 
 
 @app.post("/payments", response_model=LedgerActionOut, status_code=201)
@@ -790,28 +1139,126 @@ async def add_payment_entry(
     body: PaymentCreateIn, user: dict[str, Any] = Depends(get_current_user)
 ) -> LedgerActionOut:
     async with get_db() as db:
-        await _fetch_customer_with_balance(db, user["id"], body.customer_id)
+        await _fetch_customer_with_balance(
+            db, user["id"], body.customer_id, store_name=user["store_name"]
+        )
         amount = round(float(body.amount), 2)
         cur = await db.execute(
             """
             INSERT INTO ledger_entries (
-                owner_id, customer_id, entry_type, product_id,
-                product_name, category, subcategory,
+                owner_id, customer_id, entry_type, bill_ref, status, created_by,
+                product_id, product_name, category, subcategory,
                 quantity, unit_price, total_amount, note
             )
-            VALUES (?, ?, 'payment', NULL, 'টাকা জমা', 'জমা', 'নগদ', 1, ?, ?, ?)
+            VALUES (?, ?, 'payment', '', 'approved', 'owner', NULL, 'টাকা জমা', 'জমা', 'নগদ', 1, ?, ?, ?)
             """,
             (user["id"], body.customer_id, amount, amount, body.note.strip()),
         )
         await db.commit()
         e_cur = await db.execute(
-            "SELECT * FROM ledger_entries WHERE id = ?", (cur.lastrowid,)
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.id = ?
+            """,
+            (cur.lastrowid,),
         )
         entry_row = await e_cur.fetchone()
         customer = await _fetch_customer_with_balance(
-            db, user["id"], body.customer_id
+            db, user["id"], body.customer_id, store_name=user["store_name"]
         )
+    return LedgerActionOut(
+        entry=_row_to_ledger_entry(entry_row), customer=customer
+    )
 
+
+@app.get("/pending-approvals", response_model=list[LedgerEntryOut])
+async def list_pending_owner_approvals(
+    user: dict[str, Any] = Depends(get_current_user),
+) -> list[LedgerEntryOut]:
+    """List customer-submitted bills waiting for Billal's approval."""
+    async with get_db() as db:
+        cur = await db.execute(
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.owner_id = ? AND l.status = 'pending_owner'
+            ORDER BY l.id DESC
+            """,
+            (user["id"],),
+        )
+        rows = await cur.fetchall()
+    return [_row_to_ledger_entry(r) for r in rows]
+
+
+@app.post("/ledger/{entry_id}/approve", response_model=LedgerActionOut)
+async def owner_approve_entry(
+    entry_id: int, user: dict[str, Any] = Depends(get_current_user)
+) -> LedgerActionOut:
+    """Owner approves a customer-submitted entry (or marks an entry approved)."""
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT * FROM ledger_entries WHERE id = ? AND owner_id = ?",
+            (entry_id, user["id"]),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="লেনদেন পাওয়া যায়নি")
+        await db.execute(
+            "UPDATE ledger_entries SET status = 'approved' WHERE id = ? AND owner_id = ?",
+            (entry_id, user["id"]),
+        )
+        await db.commit()
+        updated = await db.execute(
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.id = ?
+            """,
+            (entry_id,),
+        )
+        entry_row = await updated.fetchone()
+        customer = await _fetch_customer_with_balance(
+            db, user["id"], int(row["customer_id"]), store_name=user["store_name"]
+        )
+    return LedgerActionOut(
+        entry=_row_to_ledger_entry(entry_row), customer=customer
+    )
+
+
+@app.post("/ledger/{entry_id}/reject", response_model=LedgerActionOut)
+async def owner_reject_entry(
+    entry_id: int, user: dict[str, Any] = Depends(get_current_user)
+) -> LedgerActionOut:
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT * FROM ledger_entries WHERE id = ? AND owner_id = ?",
+            (entry_id, user["id"]),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="লেনদেন পাওয়া যায়নি")
+        await db.execute(
+            "UPDATE ledger_entries SET status = 'rejected' WHERE id = ? AND owner_id = ?",
+            (entry_id, user["id"]),
+        )
+        await db.commit()
+        updated = await db.execute(
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.id = ?
+            """,
+            (entry_id,),
+        )
+        entry_row = await updated.fetchone()
+        customer = await _fetch_customer_with_balance(
+            db, user["id"], int(row["customer_id"]), store_name=user["store_name"]
+        )
     return LedgerActionOut(
         entry=_row_to_ledger_entry(entry_row), customer=customer
     )
@@ -828,9 +1275,7 @@ async def delete_ledger_entry(
         )
         row = await e_cur.fetchone()
         if not row:
-            raise HTTPException(
-                status_code=404, detail="লেনদেন খুঁজে পাওয়া যায়নি"
-            )
+            raise HTTPException(status_code=404, detail="লেনদেন খুঁজে পাওয়া যায়নি")
         customer_id = int(row["customer_id"])
         await db.execute(
             "DELETE FROM ledger_entries WHERE id = ? AND owner_id = ?",
@@ -838,7 +1283,7 @@ async def delete_ledger_entry(
         )
         await db.commit()
         customer = await _fetch_customer_with_balance(
-            db, user["id"], customer_id
+            db, user["id"], customer_id, store_name=user["store_name"]
         )
     return {"message": "এন্ট্রি বাতিল করা হয়েছে", "customer": customer.model_dump()}
 
@@ -849,17 +1294,7 @@ async def dashboard_summary(
 ) -> DashboardSummaryOut:
     async with get_db() as db:
         c_cur = await db.execute(
-            """
-            SELECT
-                c.id,
-                COALESCE(SUM(CASE WHEN l.entry_type = 'baki' THEN l.total_amount ELSE 0 END), 0) AS baki,
-                COALESCE(SUM(CASE WHEN l.entry_type = 'payment' THEN l.total_amount ELSE 0 END), 0) AS paid
-            FROM customers c
-            LEFT JOIN ledger_entries l
-                ON l.customer_id = c.id AND l.owner_id = c.owner_id
-            WHERE c.owner_id = ?
-            GROUP BY c.id
-            """,
+            f"{CUSTOMER_AGGREGATE_SELECT} WHERE c.owner_id = ? GROUP BY c.id",
             (user["id"],),
         )
         c_rows = await c_cur.fetchall()
@@ -867,14 +1302,21 @@ async def dashboard_summary(
         today_cur = await db.execute(
             """
             SELECT
-                COALESCE(SUM(CASE WHEN entry_type = 'baki' THEN total_amount ELSE 0 END), 0) AS today_baki,
-                COALESCE(SUM(CASE WHEN entry_type = 'payment' THEN total_amount ELSE 0 END), 0) AS today_paid
+                COALESCE(SUM(CASE WHEN entry_type = 'baki' AND status != 'rejected' THEN total_amount ELSE 0 END), 0) AS today_baki,
+                COALESCE(SUM(CASE WHEN entry_type = 'payment' AND status = 'approved' THEN total_amount ELSE 0 END), 0) AS today_paid,
+                COALESCE(SUM(CASE WHEN status = 'pending_owner' THEN 1 ELSE 0 END), 0) AS pending_approvals
             FROM ledger_entries
             WHERE owner_id = ? AND date(created_at) = date('now')
             """,
             (user["id"],),
         )
         today_row = await today_cur.fetchone()
+
+        pend_cur = await db.execute(
+            "SELECT COUNT(*) AS cnt FROM ledger_entries WHERE owner_id = ? AND status = 'pending_owner'",
+            (user["id"],),
+        )
+        pend_row = await pend_cur.fetchone()
 
         p_cur = await db.execute(
             "SELECT COUNT(*) AS cnt FROM products WHERE owner_id = ? AND is_active = 1",
@@ -883,19 +1325,172 @@ async def dashboard_summary(
         p_row = await p_cur.fetchone()
 
     total_due = 0.0
+    pending_total = 0.0
     customers_with_due = 0
     for row in c_rows:
-        due = max(0.0, float(row["baki"]) - float(row["paid"]))
+        due = max(0.0, float(row["total_baki"]) - float(row["total_paid"]))
+        pend = float(row["pending_amount"])
         if due > 0:
             customers_with_due += 1
             total_due += due
+        pending_total += pend
 
     return DashboardSummaryOut(
         store_name=user["store_name"],
         total_due=round(total_due, 2),
+        pending_total=round(pending_total, 2),
+        pending_approvals_count=int(pend_row["cnt"]),
         today_baki=round(float(today_row["today_baki"]), 2),
         today_paid=round(float(today_row["today_paid"]), 2),
         customers_with_due=customers_with_due,
         total_customers=len(c_rows),
         total_products=int(p_row["cnt"]),
+    )
+
+
+# ----------------- CUSTOMER PORTAL ENDPOINTS -----------------
+
+
+@app.get("/customer-portal/me", response_model=CustomerPortalOut)
+async def customer_portal_me(
+    cust: dict[str, Any] = Depends(get_current_customer),
+) -> CustomerPortalOut:
+    async with get_db() as db:
+        customer = await _fetch_customer_with_balance(
+            db, int(cust["owner_id"]), int(cust["id"]), store_name=cust["store_name"]
+        )
+        cur = await db.execute(
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.owner_id = ? AND l.customer_id = ?
+            ORDER BY l.id DESC
+            """,
+            (cust["owner_id"], cust["id"]),
+        )
+        rows = await cur.fetchall()
+    return CustomerPortalOut(
+        customer=customer,
+        store_name=cust["store_name"],
+        store_phone=cust["store_phone"],
+        entries=[_row_to_ledger_entry(r) for r in rows],
+    )
+
+
+@app.get("/customer-portal/products", response_model=list[ProductOut])
+async def customer_portal_products(
+    cust: dict[str, Any] = Depends(get_current_customer),
+) -> list[ProductOut]:
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT * FROM products WHERE owner_id = ? AND is_active = 1 ORDER BY category, subcategory, name",
+            (cust["owner_id"],),
+        )
+        rows = await cur.fetchall()
+    return [_row_to_product(r) for r in rows]
+
+
+@app.post("/customer-portal/bills", response_model=BillSubmitOut, status_code=201)
+async def customer_portal_submit_bill(
+    body: BillSubmitIn, cust: dict[str, Any] = Depends(get_current_customer)
+) -> BillSubmitOut:
+    """Customer calculates and submits their own bill; waits for Billal's approval."""
+    async with get_db() as db:
+        bill_ref, entries, grand_total = await _insert_bill_items(
+            db=db,
+            owner_id=int(cust["owner_id"]),
+            customer_id=int(cust["id"]),
+            items=body.items,
+            note=body.note,
+            created_by="customer",
+            entry_status="pending_owner",
+        )
+        customer = await _fetch_customer_with_balance(
+            db, int(cust["owner_id"]), int(cust["id"]), store_name=cust["store_name"]
+        )
+    return BillSubmitOut(
+        bill_ref=bill_ref,
+        entries=entries,
+        customer=customer,
+        total_amount=grand_total,
+        status="pending_owner",
+    )
+
+
+@app.post("/customer-portal/ledger/{entry_id}/confirm", response_model=LedgerActionOut)
+async def customer_confirm_entry(
+    entry_id: int, cust: dict[str, Any] = Depends(get_current_customer)
+) -> LedgerActionOut:
+    """Customer confirms (OK) a pending entry submitted by Billal."""
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT * FROM ledger_entries WHERE id = ? AND customer_id = ? AND owner_id = ?",
+            (entry_id, cust["id"], cust["owner_id"]),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="বিল পাওয়া যায়নি")
+        if row["status"] != "pending_customer":
+            raise HTTPException(
+                status_code=400, detail="এই বিলটি ইতিমধ্যেই যাচাই করা হয়েছে"
+            )
+        await db.execute(
+            "UPDATE ledger_entries SET status = 'approved' WHERE id = ?", (entry_id,)
+        )
+        await db.commit()
+        updated = await db.execute(
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.id = ?
+            """,
+            (entry_id,),
+        )
+        entry_row = await updated.fetchone()
+        customer = await _fetch_customer_with_balance(
+            db, int(cust["owner_id"]), int(cust["id"]), store_name=cust["store_name"]
+        )
+    return LedgerActionOut(
+        entry=_row_to_ledger_entry(entry_row), customer=customer
+    )
+
+
+@app.post("/customer-portal/ledger/{entry_id}/reject", response_model=LedgerActionOut)
+async def customer_reject_entry(
+    entry_id: int, cust: dict[str, Any] = Depends(get_current_customer)
+) -> LedgerActionOut:
+    """Customer flags/rejects an incorrect pending entry submitted by Billal."""
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT * FROM ledger_entries WHERE id = ? AND customer_id = ? AND owner_id = ?",
+            (entry_id, cust["id"], cust["owner_id"]),
+        )
+        row = await cur.fetchone()
+        if not row:
+            raise HTTPException(status_code=404, detail="বিল পাওয়া যায়নি")
+        if row["status"] != "pending_customer":
+            raise HTTPException(
+                status_code=400, detail="শুধু পেন্ডিং বিল বাতিল করা যায়"
+            )
+        await db.execute(
+            "UPDATE ledger_entries SET status = 'rejected' WHERE id = ?", (entry_id,)
+        )
+        await db.commit()
+        updated = await db.execute(
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.id = ?
+            """,
+            (entry_id,),
+        )
+        entry_row = await updated.fetchone()
+        customer = await _fetch_customer_with_balance(
+            db, int(cust["owner_id"]), int(cust["id"]), store_name=cust["store_name"]
+        )
+    return LedgerActionOut(
+        entry=_row_to_ledger_entry(entry_row), customer=customer
     )
