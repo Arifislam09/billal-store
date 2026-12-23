@@ -83,12 +83,16 @@ CREATE INDEX IF NOT EXISTS idx_ledger_customer
 """
 
 
+_initialized_paths: set[str] = set()
+
+
 async def init_db(db_path: str | None = None) -> None:
     """Create tables if they do not exist."""
     target = db_path or settings.database_path
     async with aiosqlite.connect(target) as db:
         await db.executescript(SCHEMA_SQL)
         await db.commit()
+    _initialized_paths.add(target)
 
 
 @asynccontextmanager
@@ -98,6 +102,10 @@ async def get_db(db_path: str | None = None) -> AsyncIterator[aiosqlite.Connecti
     db = await aiosqlite.connect(target)
     db.row_factory = aiosqlite.Row
     await db.execute("PRAGMA foreign_keys = ON;")
+    if target not in _initialized_paths:
+        await db.executescript(SCHEMA_SQL)
+        await db.commit()
+        _initialized_paths.add(target)
     try:
         yield db
     finally:
