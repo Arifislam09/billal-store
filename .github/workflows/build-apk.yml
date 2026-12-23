@@ -1,0 +1,36 @@
+name: Build Billal Store Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.24.0'
+          channel: 'stable'
+
+      - name: Initialize Flutter Android wrapper files
+        working-directory: mobile_app
+        run: |
+          flutter create . --org com.billalstore --project-name billal_store --platforms android
+          flutter pub get
+          flutter test
+          flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: billal-store-apk
+          path: mobile_app/build/app/outputs/flutter-apk/app-release.apk
