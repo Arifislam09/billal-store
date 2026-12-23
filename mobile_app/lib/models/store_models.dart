@@ -116,6 +116,7 @@ class Customer {
   final double totalPaid;
   final double dueAmount;
   final double pendingAmount;
+  final double pendingPaymentAmount;
   final int pendingOwnerCount;
   final int pendingCustomerCount;
   final String? lastActivity;
@@ -136,6 +137,7 @@ class Customer {
     this.totalPaid = 0,
     this.dueAmount = 0,
     this.pendingAmount = 0,
+    this.pendingPaymentAmount = 0,
     this.pendingOwnerCount = 0,
     this.pendingCustomerCount = 0,
     this.lastActivity,
@@ -161,6 +163,8 @@ class Customer {
       totalPaid: (json['total_paid'] as num?)?.toDouble() ?? 0,
       dueAmount: (json['due_amount'] as num?)?.toDouble() ?? 0,
       pendingAmount: (json['pending_amount'] as num?)?.toDouble() ?? 0,
+      pendingPaymentAmount:
+          (json['pending_payment_amount'] as num?)?.toDouble() ?? 0,
       pendingOwnerCount:
           (json['pending_owner_count'] as num?)?.toInt() ?? 0,
       pendingCustomerCount:
@@ -185,6 +189,7 @@ class Customer {
         'total_paid': totalPaid,
         'due_amount': dueAmount,
         'pending_amount': pendingAmount,
+        'pending_payment_amount': pendingPaymentAmount,
         'pending_owner_count': pendingOwnerCount,
         'pending_customer_count': pendingCustomerCount,
         'last_activity': lastActivity,

@@ -417,6 +417,13 @@ class StoreProvider extends ChangeNotifier {
                     e.isRevisionRequested),
           )
           .fold<double>(0, (s, e) => s + e.totalAmount);
+      final pendingPaymentAmount = entries
+          .where(
+            (e) =>
+                e.isPayment &&
+                (e.isPendingOwner || e.isRevisionRequested),
+          )
+          .fold<double>(0, (s, e) => s + e.totalAmount);
       final pendingOwnerCnt = entries
           .where((e) => e.isPendingOwner || e.isRevisionRequested)
           .length;
@@ -447,6 +454,7 @@ class StoreProvider extends ChangeNotifier {
         totalPaid: totalPaid,
         dueAmount: (totalBaki - totalPaid).clamp(0, double.infinity),
         pendingAmount: pendingAmount,
+        pendingPaymentAmount: pendingPaymentAmount,
         pendingOwnerCount: pendingOwnerCnt,
         pendingCustomerCount: pendingCustCnt,
         lastActivity: lastActivity,
@@ -1022,6 +1030,46 @@ class StoreProvider extends ChangeNotifier {
 
     await _api.addPayment(customerId: customerId, amount: amount, note: note);
     await refreshAll();
+  }
+
+  Future<void> customerSubmitPayment({
+    required double amount,
+    String method = 'নগদ',
+    String note = '',
+  }) async {
+    final m = method.trim().isEmpty ? 'নগদ' : method.trim();
+    final n = note.trim().isEmpty ? '$m মাধ্যমে বিল জমা দেওয়া হয়েছে' : note.trim();
+    if (offlineMode) {
+      final cust = portalCustomer;
+      if (cust == null) return;
+      final ledger = await _local.getRawLedger();
+      ledger.insert(
+        0,
+        LedgerEntry(
+          id: await _local.nextId(),
+          customerId: cust.id,
+          customerName: cust.name,
+          entryType: 'payment',
+          status: 'pending_owner',
+          createdBy: 'customer',
+          productId: null,
+          productName: 'টাকা জমা ($m)',
+          category: 'জমা',
+          subcategory: m,
+          quantity: 1,
+          unitPrice: amount,
+          totalAmount: amount,
+          note: n,
+          createdAt: DateTime.now().toIso8601String(),
+        ),
+      );
+      await _local.saveRawLedger(ledger);
+      await refreshCustomerPortal();
+      return;
+    }
+
+    await _api.customerSubmitPayment(amount: amount, method: m, note: n);
+    await refreshCustomerPortal();
   }
 
   Future<void> deleteLedgerEntry(int entryId) async {

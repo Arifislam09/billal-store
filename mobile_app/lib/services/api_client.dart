@@ -436,4 +436,23 @@ class BillalApiClient {
         .timeout(const Duration(seconds: 10));
     _decode(res);
   }
+
+  Future<Map<String, dynamic>> customerSubmitPayment({
+    required double amount,
+    String method = 'নগদ',
+    String note = '',
+  }) async {
+    final res = await http
+        .post(
+          _uri('/customer-portal/payments'),
+          headers: _headers,
+          body: jsonEncode({
+            'amount': amount,
+            'method': method,
+            'note': note,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    return Map<String, dynamic>.from(_decode(res) as Map);
+  }
 }

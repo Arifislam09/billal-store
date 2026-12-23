@@ -616,7 +616,10 @@
         <div class="card" style="background:linear-gradient(135deg, var(--primary), var(--primary-dark));color:#fff;border:none;">
           <small id="cpStoreLabel" style="opacity:0.85;"></small>
           <div style="font-size:24px;font-weight:800;margin-top:2px;">মোট বাকি: <span id="cpDueAmount">0 ৳</span></div>
-          <div style="font-size:13px;margin-top:4px;opacity:0.95;">এর মধ্যে পেন্ডিং: <strong id="cpPendingAmount">0 ৳</strong> • মোট জমা: <span id="cpPaidAmount">0 ৳</span></div>
+          <div style="font-size:13px;margin-top:4px;opacity:0.95;">এর মধ্যে পেন্ডিং: <strong id="cpPendingAmount">0 ৳</strong> • মোট জমা: <span id="cpPaidAmount">0 ৳</span><span id="cpPendingPayInfo"></span></div>
+          <div style="margin-top:10px;display:flex;gap:8px;">
+            <button class="btn btn-sm" style="background:#fff;color:var(--primary-dark);font-weight:800;" onclick="openCustomerPaymentModal()">💵 বিল জমা দিন</button>
+          </div>
         </div>
 
         <div id="cpNeedsOkBox" class="card hidden" style="border-color:#f59e0b;background:#fffbeb;">
@@ -1387,7 +1390,7 @@
           <div class="row-between">
             <div>
               <div style="font-weight:800;font-size:14.5px;">
-                ${isPayment ? '💵 টাকা জমা' : (showCustomerName ? `${esc(b.customer_name)} — ` : '') + `🧾 বিল (${b.items.length} আইটেম)`}
+                ${(showCustomerName && b.customer_name ? `${esc(b.customer_name)} — ` : '')}${isPayment ? '💵 টাকা জমা' : `🧾 বিল (${b.items.length} আইটেম)`}
               </div>
               <small style="color:var(--muted);">${esc(b.created_at)}</small>
             </div>
@@ -1402,7 +1405,7 @@
           <div class="bill-details-list">
             ${b.items.map(e => `
               <div class="bill-item-row">
-                <span>${esc(e.product_name)} × ${e.quantity} (${taka(e.unit_price)})</span>
+                <span>${esc(e.product_name)}${isPayment ? (e.note ? ` — ${esc(e.note)}` : '') : ` × ${e.quantity} (${taka(e.unit_price)})`}</span>
                 <div style="display:flex;align-items:center;gap:6px;">
                   <strong>${taka(e.total_amount)}</strong>
                   ${!isPayment && e.status !== 'rejected' ? `<button class="btn btn-tonal btn-sm" style="padding:2px 7px;font-size:11px;" onclick="openEditEntryModal(${e.id}, ${b.customer_id}, '${esc(e.product_name)}', ${e.quantity}, ${e.unit_price})">✎ এডিট</button>` : ''}
@@ -1417,7 +1420,7 @@
                 ? `<button class="btn btn-success btn-sm" style="flex:1;" onclick="ownerApproveBill('${esc(b.bill_ref)}', ${b.customer_id})">✓ নিশ্চিত (Approve)</button>
                    <button class="btn btn-danger btn-sm" onclick="ownerRejectBill('${esc(b.bill_ref)}', ${b.customer_id})">× বাতিল</button>`
                 : `<button class="btn btn-success btn-sm" style="flex:1;" onclick="ownerApprove(${b.items[0].id}, ${b.customer_id})">✓ নিশ্চিত</button>
-                   <button class="btn btn-danger btn-sm" onclick="deleteLedgerItem(${b.items[0].id}, ${b.customer_id})">× বাতিল</button>`}
+                   <button class="btn btn-danger btn-sm" onclick="ownerReject(${b.items[0].id}, ${b.customer_id})">× বাতিল</button>`}
             </div>` : ''}
         </div>
       `;
@@ -1509,6 +1512,13 @@
       await refreshAll();
       if (customerId && document.getElementById('modalBackdrop').classList.contains('open')) await openLedgerModal(customerId);
       showToast('বিল অনুমোদন করা হয়েছে');
+    }
+
+    async function ownerReject(entryId, customerId = null) {
+      await api(`/ledger/${entryId}/reject`, { method: 'POST' });
+      await refreshAll();
+      if (customerId && document.getElementById('modalBackdrop').classList.contains('open')) await openLedgerModal(customerId);
+      showToast('বাতিল করা হয়েছে');
     }
 
     async function deleteLedgerItem(entryId, customerId) {
@@ -1679,9 +1689,10 @@
     // ---- CUSTOMER PORTAL FLOW ----
     function renderCustomerBillCard(b, showActionButtons = false) {
       const isPayment = b.entry_type === 'payment';
+      const isPending = b.status !== 'approved' && b.status !== 'rejected';
       const isPendingCust = b.status === 'pending_customer';
       return `
-        <div class="bill-card ${isPendingCust ? 'pending-box' : ''}">
+        <div class="bill-card ${isPending ? 'pending-box' : ''}">
           <div class="row-between">
             <div>
               <div style="font-weight:800;font-size:14.5px;">
@@ -1698,7 +1709,7 @@
           <div class="bill-details-list">
             ${b.items.map(e => `
               <div class="bill-item-row">
-                <span>${esc(e.product_name)} × ${e.quantity} (${taka(e.unit_price)})</span>
+                <span>${esc(e.product_name)}${isPayment ? (e.note ? ` — ${esc(e.note)}` : '') : ` × ${e.quantity} (${taka(e.unit_price)})`}</span>
                 <strong>${taka(e.total_amount)}</strong>
               </div>
             `).join('')}
@@ -1732,6 +1743,9 @@
         document.getElementById('cpDueAmount').textContent = taka(c.due_amount);
         document.getElementById('cpPendingAmount').textContent = taka(c.pending_amount);
         document.getElementById('cpPaidAmount').textContent = taka(c.total_paid);
+        document.getElementById('cpPendingPayInfo').textContent = c.pending_payment_amount > 0
+          ? ` • জমা পেন্ডিং: ${taka(c.pending_payment_amount)}`
+          : '';
 
         const allBills = groupEntriesIntoBills(portal.entries);
         const needsOkBills = allBills.filter(b => b.status === 'pending_customer');
@@ -1791,6 +1805,57 @@
       closeModal();
       await refreshCustomerPortal();
       showToast('সংশোধনের অনুরোধ দোকানদারের কাছে পাঠানো হয়েছে');
+    }
+
+    function openCustomerPaymentModal() {
+      const c = state.customerPortal?.customer;
+      const suggested = c && c.due_amount > 0 ? Math.round(c.due_amount) : '';
+      state.cpPayMethod = 'নগদ';
+      openModal(`
+        <h3>💵 বিল জমা দিন</h3>
+        <p style="font-size:12.5px;color:var(--muted);margin:0 0 10px;">
+          জমা পাঠালে এটি পেন্ডিং থাকবে — দোকানদার অনুমোদন করলেই মোট বাকি থেকে কমবে।
+        </p>
+        <label style="font-size:12px;font-weight:700;">টাকার পরিমাণ (৳)</label>
+        <input id="cpPayAmount" type="number" min="1" value="${suggested}" placeholder="যেমন: 100" />
+        <label style="font-size:12px;font-weight:700;">মাধ্যম</label>
+        <div id="cpMethodChips" class="chips" style="margin:6px 0 10px;">
+          ${['নগদ', 'বিকাশ', 'নগদ অ্যাপ', 'রকেট'].map(m =>
+            `<button type="button" class="chip ${m === 'নগদ' ? 'active' : ''}" onclick="selectCustPayMethod('${m}', this)">${m}</button>`
+          ).join('')}
+        </div>
+        <label style="font-size:12px;font-weight:700;">নোট / ট্রানজেকশন (ঐচ্ছিক)</label>
+        <input id="cpPayNote" type="text" placeholder="যেমন: হাতে দিয়েছি বা Trx ID" />
+        <div class="row-between">
+          <button class="btn btn-tonal" onclick="closeModal()">বাতিল</button>
+          <button class="btn btn-success" onclick="submitCustomerPayment()">জমা পাঠান</button>
+        </div>
+      `);
+    }
+
+    function selectCustPayMethod(method, btn) {
+      state.cpPayMethod = method;
+      document.querySelectorAll('#cpMethodChips .chip').forEach(el => el.classList.remove('active'));
+      if (btn) btn.classList.add('active');
+    }
+
+    async function submitCustomerPayment() {
+      const amount = Number(document.getElementById('cpPayAmount').value);
+      const method = state.cpPayMethod || 'নগদ';
+      const note = document.getElementById('cpPayNote').value.trim();
+      if (!(amount > 0)) {
+        showToast('সঠিক পরিমাণ লিখুন');
+        return;
+      }
+      try {
+        await api('/customer-portal/payments', {
+          method: 'POST',
+          body: JSON.stringify({ amount, method, note }),
+        });
+        closeModal();
+        await refreshCustomerPortal();
+        showToast(`${taka(amount)} জমার অনুরোধ পাঠানো হয়েছে (দোকানদার অনুমোদন বাকি)`);
+      } catch (e) { showToast(e.message); }
     }
 
     function renderCustomerShopProducts() {

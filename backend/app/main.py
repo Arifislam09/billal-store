@@ -27,6 +27,7 @@ from app.schemas import (
     CustomerLedgerOut,
     CustomerLoginIn,
     CustomerOut,
+    CustomerPaymentIn,
     CustomerPortalOut,
     CustomerUpdateIn,
     DashboardSummaryOut,
@@ -210,6 +211,11 @@ def _customer_from_aggregate_row(
     total_baki = round(float(row["total_baki"]), 2)
     total_paid = round(float(row["total_paid"]), 2)
     pending_amount = round(float(row["pending_amount"]), 2)
+    pending_payment_amount = (
+        round(float(row["pending_payment_amount"]), 2)
+        if "pending_payment_amount" in keys
+        else 0.0
+    )
     pin_code = str(row["pin_code"]) if "pin_code" in keys else ""
     return CustomerOut(
         id=row["id"],
@@ -227,6 +233,7 @@ def _customer_from_aggregate_row(
         total_paid=total_paid,
         due_amount=round(max(0.0, total_baki - total_paid), 2),
         pending_amount=pending_amount,
+        pending_payment_amount=pending_payment_amount,
         pending_owner_count=int(row["pending_owner_count"]),
         pending_customer_count=int(row["pending_customer_count"]),
         last_activity=row["last_activity"],
@@ -272,6 +279,7 @@ CUSTOMER_AGGREGATE_SELECT = """
         COALESCE(SUM(CASE WHEN l.entry_type = 'baki' AND l.status != 'rejected' THEN l.total_amount ELSE 0 END), 0) AS total_baki,
         COALESCE(SUM(CASE WHEN l.entry_type = 'payment' AND l.status = 'approved' THEN l.total_amount ELSE 0 END), 0) AS total_paid,
         COALESCE(SUM(CASE WHEN l.entry_type = 'baki' AND l.status IN ('pending_customer', 'pending_owner', 'revision_requested') THEN l.total_amount ELSE 0 END), 0) AS pending_amount,
+        COALESCE(SUM(CASE WHEN l.entry_type = 'payment' AND l.status IN ('pending_owner', 'revision_requested') THEN l.total_amount ELSE 0 END), 0) AS pending_payment_amount,
         COUNT(DISTINCT CASE WHEN l.status IN ('pending_owner', 'revision_requested') THEN COALESCE(NULLIF(l.bill_ref, ''), CAST(l.id AS TEXT)) END) AS pending_owner_count,
         COUNT(DISTINCT CASE WHEN l.status = 'pending_customer' THEN COALESCE(NULLIF(l.bill_ref, ''), CAST(l.id AS TEXT)) END) AS pending_customer_count,
         MAX(l.created_at) AS last_activity
@@ -1592,6 +1600,54 @@ async def customer_portal_submit_bill(
         customer=customer,
         total_amount=grand_total,
         status="pending_owner",
+    )
+
+
+@app.post("/customer-portal/payments", response_model=LedgerActionOut, status_code=201)
+async def customer_portal_submit_payment(
+    body: CustomerPaymentIn, cust: dict[str, Any] = Depends(get_current_customer)
+) -> LedgerActionOut:
+    """Customer submits a bill payment; stays pending until shopkeeper approves."""
+    method = body.method.strip() or "নগদ"
+    amount = round(float(body.amount), 2)
+    note = body.note.strip() or f"{method} মাধ্যমে বিল জমা দেওয়া হয়েছে"
+    product_label = f"টাকা জমা ({method})"
+    async with get_db() as db:
+        cur = await db.execute(
+            """
+            INSERT INTO ledger_entries (
+                owner_id, customer_id, entry_type, bill_ref, status, created_by,
+                product_id, product_name, category, subcategory,
+                quantity, unit_price, total_amount, note
+            )
+            VALUES (?, ?, 'payment', '', 'pending_owner', 'customer', NULL, ?, 'জমা', ?, 1, ?, ?, ?)
+            """,
+            (
+                int(cust["owner_id"]),
+                int(cust["id"]),
+                product_label,
+                method,
+                amount,
+                amount,
+                note,
+            ),
+        )
+        await db.commit()
+        e_cur = await db.execute(
+            """
+            SELECT l.*, c.name AS customer_name
+            FROM ledger_entries l
+            JOIN customers c ON c.id = l.customer_id
+            WHERE l.id = ?
+            """,
+            (cur.lastrowid,),
+        )
+        entry_row = await e_cur.fetchone()
+        customer = await _fetch_customer_with_balance(
+            db, int(cust["owner_id"]), int(cust["id"]), store_name=cust["store_name"]
+        )
+    return LedgerActionOut(
+        entry=_row_to_ledger_entry(entry_row), customer=customer
     )
 
 

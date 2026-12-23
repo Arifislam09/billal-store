@@ -234,3 +234,44 @@ def test_two_way_bill_approval_customer_pin_and_payment(client: TestClient):
     )
     assert pay.status_code == 201
     assert pay.json()["customer"]["due_amount"] == 23.0
+
+    # 3. Customer submits payment of 15 -> stays pending_owner, due remains 23 until owner approves
+    cust_pay = client.post(
+        "/customer-portal/payments",
+        json={"amount": 15, "method": "বিকাশ", "note": "Trx123"},
+        headers=cust_headers,
+    )
+    assert cust_pay.status_code == 201
+    cust_pay_data = cust_pay.json()
+    assert cust_pay_data["entry"]["entry_type"] == "payment"
+    assert cust_pay_data["entry"]["status"] == "pending_owner"
+    assert cust_pay_data["customer"]["due_amount"] == 23.0
+    assert cust_pay_data["customer"]["total_paid"] == 20.0
+    assert cust_pay_data["customer"]["pending_payment_amount"] == 15.0
+
+    # Payment appears in owner's pending approvals
+    owner_pending = client.get("/pending-approvals", headers=owner_headers).json()
+    pay_id = cust_pay_data["entry"]["id"]
+    assert any(p["id"] == pay_id and p["entry_type"] == "payment" for p in owner_pending)
+
+    # Owner approves payment -> now deducted from due_amount (23 - 15 = 8)
+    pay_app = client.post(f"/ledger/{pay_id}/approve", headers=owner_headers)
+    assert pay_app.status_code == 200
+    assert pay_app.json()["entry"]["status"] == "approved"
+    assert pay_app.json()["customer"]["due_amount"] == 8.0
+    assert pay_app.json()["customer"]["total_paid"] == 35.0
+    assert pay_app.json()["customer"]["pending_payment_amount"] == 0.0
+
+    # Rejected customer payment does NOT reduce due_amount
+    bad_pay = client.post(
+        "/customer-portal/payments",
+        json={"amount": 8, "method": "নগদ", "note": "ভুল দাবি"},
+        headers=cust_headers,
+    )
+    assert bad_pay.status_code == 201
+    bad_id = bad_pay.json()["entry"]["id"]
+    rej_pay = client.post(f"/ledger/{bad_id}/reject", headers=owner_headers)
+    assert rej_pay.status_code == 200
+    assert rej_pay.json()["entry"]["status"] == "rejected"
+    assert rej_pay.json()["customer"]["due_amount"] == 8.0
+    assert rej_pay.json()["customer"]["pending_payment_amount"] == 0.0

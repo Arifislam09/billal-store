@@ -138,6 +138,7 @@ class CustomerOut(BaseModel):
     total_paid: float
     due_amount: float
     pending_amount: float = 0.0
+    pending_payment_amount: float = 0.0
     pending_owner_count: int = 0
     pending_customer_count: int = 0
     last_activity: Optional[str] = None
@@ -186,6 +187,12 @@ class RequestEditIn(BaseModel):
 class PaymentCreateIn(BaseModel):
     customer_id: int
     amount: float = Field(..., gt=0)
+    note: str = Field("", max_length=200)
+
+
+class CustomerPaymentIn(BaseModel):
+    amount: float = Field(..., gt=0)
+    method: str = Field("নগদ", max_length=40)
     note: str = Field("", max_length=200)
 
 

@@ -185,9 +185,7 @@ class BillGroupCard extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        bill.isPayment
-                            ? 'টাকা জমা'
-                            : '${showCustomerName && bill.customerName.isNotEmpty ? '${bill.customerName} — ' : ''}বিল (${bill.items.length} আইটেম)',
+                        '${showCustomerName && bill.customerName.isNotEmpty ? '${bill.customerName} — ' : ''}${bill.isPayment ? 'টাকা জমা' : 'বিল (${bill.items.length} আইটেম)'}',
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 14.5,
@@ -259,7 +257,9 @@ class BillGroupCard extends StatelessWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        '${item.productName} × ${_qtyStr(item.quantity)} (${formatTaka(item.unitPrice)})',
+                        bill.isPayment
+                            ? '${item.productName}${item.note.isNotEmpty ? ' — ${item.note}' : ''}'
+                            : '${item.productName} × ${_qtyStr(item.quantity)} (${formatTaka(item.unitPrice)})',
                         style: const TextStyle(fontSize: 13),
                       ),
                     ),

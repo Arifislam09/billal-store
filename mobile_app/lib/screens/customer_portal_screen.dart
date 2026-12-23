@@ -74,6 +74,117 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
     }
   }
 
+  Future<void> _showSubmitPaymentDialog(
+    StoreProvider provider,
+    Customer customer,
+  ) async {
+    final amountCtrl = TextEditingController(
+      text: customer.dueAmount > 0 ? customer.dueAmount.toInt().toString() : '',
+    );
+    final noteCtrl = TextEditingController();
+    String selectedMethod = 'নগদ';
+    const methods = ['নগদ', 'বিকাশ', 'নগদ অ্যাপ', 'রকেট'];
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: const Text('বিল জমা দিন'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'জমা পাঠালে এটি পেন্ডিং থাকবে — দোকানদার অনুমোদন করলেই মোট বাকি থেকে কমবে।',
+                  style: TextStyle(fontSize: 12.5, color: Colors.black54),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: amountCtrl,
+                  autofocus: true,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                    labelText: 'টাকার পরিমাণ (৳)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const Text(
+                  'মাধ্যম',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: methods.map((m) {
+                    return ChoiceChip(
+                      label: Text(m),
+                      selected: selectedMethod == m,
+                      onSelected: (_) =>
+                          setDialogState(() => selectedMethod = m),
+                    );
+                  }).toList(),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: noteCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'নোট / ট্রানজেকশন (ঐচ্ছিক)',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, false),
+              child: const Text('বাতিল'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('জমা পাঠান'),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    if (confirmed != true) return;
+    final amount = double.tryParse(amountCtrl.text.trim());
+    if (amount == null || amount <= 0) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('সঠিক টাকার পরিমাণ লিখুন')),
+      );
+      return;
+    }
+
+    try {
+      await provider.customerSubmitPayment(
+        amount: amount,
+        method: selectedMethod,
+        note: noteCtrl.text,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '${formatTaka(amount)} জমার অনুরোধ পাঠানো হয়েছে (দোকানদার অনুমোদন বাকি)',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<StoreProvider>();
@@ -166,8 +277,22 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'এর মধ্যে পেন্ডিং: ${formatTaka(customer.pendingAmount)} • মোট জমা: ${formatTaka(customer.totalPaid)}',
+                      'এর মধ্যে পেন্ডিং: ${formatTaka(customer.pendingAmount)} • মোট জমা: ${formatTaka(customer.totalPaid)}${customer.pendingPaymentAmount > 0 ? ' • জমা পেন্ডিং: ${formatTaka(customer.pendingPaymentAmount)}' : ''}',
                       style: const TextStyle(color: Colors.white),
+                    ),
+                    const SizedBox(height: 10),
+                    FilledButton.tonalIcon(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Colors.white,
+                        foregroundColor: themeChoice.dark,
+                      ),
+                      onPressed: () =>
+                          _showSubmitPaymentDialog(provider, customer),
+                      icon: const Icon(Icons.payments_outlined),
+                      label: const Text(
+                        'বিল জমা দিন',
+                        style: TextStyle(fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ],
                 ),

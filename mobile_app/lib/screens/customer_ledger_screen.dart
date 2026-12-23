@@ -271,7 +271,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                               if (b.billRef.isNotEmpty) {
                                 await provider.rejectBill(b.billRef);
                               } else {
-                                await provider.deleteLedgerEntry(b.items.first.id);
+                                await provider.rejectEntry(b.items.first.id);
                               }
                               await _loadLedger();
                             },
