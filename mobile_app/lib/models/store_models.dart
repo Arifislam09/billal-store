@@ -335,7 +335,7 @@ String normalizeWhatsappPhone(String raw) {
   if (digits.startsWith('01') && digits.length == 11) {
     return '88$digits';
   }
-  if (digits.startswith('8801') && digits.length == 13) {
+  if (digits.startsWith('8801') && digits.length == 13) {
     return digits;
   }
   return digits;
