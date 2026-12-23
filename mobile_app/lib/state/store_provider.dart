@@ -1,8 +1,8 @@
 import 'package:flutter/foundation.dart';
 
 import '../models/store_models.dart';
-import 'api_client.dart';
-import 'local_store.dart';
+import '../services/api_client.dart';
+import '../services/local_store.dart';
 
 class StoreProvider extends ChangeNotifier {
   final LocalStore _local = LocalStore();
