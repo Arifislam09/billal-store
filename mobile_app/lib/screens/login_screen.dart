@@ -108,8 +108,11 @@ class _LoginScreenState extends State<LoginScreen> {
                   Container(
                     padding: const EdgeInsets.all(20),
                     decoration: BoxDecoration(
-                      gradient: const LinearGradient(
-                        colors: [Color(0xFF0F766E), Color(0xFF115E59)],
+                      gradient: LinearGradient(
+                        colors: [
+                          provider.themeChoice.primary,
+                          provider.themeChoice.dark,
+                        ],
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
                       ),

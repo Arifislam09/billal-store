@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/store_models.dart';
 import '../state/store_provider.dart';
 import '../widgets/add_customer_dialog.dart';
+import '../widgets/product_visual.dart';
 import 'customer_ledger_screen.dart';
 
 class QuickBakiScreen extends StatefulWidget {
@@ -18,12 +19,19 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
   String _selectedCategory = 'সব';
   String _selectedSubcategory = 'সব';
   String _searchQuery = '';
+  double _selectedQty = 1;
+  bool _qtyPanelOpen = false;
   final _searchCtrl = TextEditingController();
 
   @override
   void dispose() {
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  String _qtyLabel(double q) {
+    if (q == q.roundToDouble()) return q.toInt().toString();
+    return q.toStringAsFixed(1);
   }
 
   Future<void> _pickCustomerSheet(StoreProvider provider) async {
@@ -41,6 +49,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
             return c.name.toLowerCase().contains(filter.toLowerCase()) ||
                 c.phone.contains(filter);
           }).toList();
+          final primary = provider.themeChoice.primary;
 
           return DraggableScrollableSheet(
             initialChildSize: 0.72,
@@ -103,14 +112,12 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                                 selected: selected,
                                 leading: CircleAvatar(
                                   backgroundColor: selected
-                                      ? const Color(0xFF0F766E)
-                                      : Colors.teal.shade50,
+                                      ? primary
+                                      : provider.themeChoice.soft,
                                   child: Text(
                                     c.name.isNotEmpty ? c.name[0] : 'ক',
                                     style: TextStyle(
-                                      color: selected
-                                          ? Colors.white
-                                          : const Color(0xFF0F766E),
+                                      color: selected ? Colors.white : primary,
                                       fontWeight: FontWeight.bold,
                                     ),
                                   ),
@@ -148,11 +155,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
     );
   }
 
-  Future<void> _tapProduct(
-    StoreProvider provider,
-    Product product, {
-    double quantity = 1,
-  }) async {
+  Future<void> _tapProduct(StoreProvider provider, Product product) async {
     var customer = provider.selectedCustomer;
     if (customer == null) {
       if (provider.customers.isEmpty) {
@@ -165,6 +168,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
       }
     }
 
+    final quantity = _selectedQty;
     HapticFeedback.lightImpact();
     try {
       final entry = await provider.addProductBaki(
@@ -173,9 +177,11 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
         quantity: quantity,
       );
       if (!mounted) return;
-      final qtyLabel = quantity == quantity.roundToDouble()
-          ? quantity.toInt().toString()
-          : quantity.toString();
+      setState(() {
+        _selectedQty = 1;
+        _qtyPanelOpen = false;
+      });
+      final qtyLabel = _qtyLabel(quantity);
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -199,47 +205,25 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
     }
   }
 
-  Future<void> _showQuantityPicker(
-    StoreProvider provider,
-    Product product,
-  ) async {
-    final qtyCtrl = TextEditingController(text: '2');
+  Future<void> _showCustomQtyDialog() async {
+    final qtyCtrl = TextEditingController(text: _qtyLabel(_selectedQty));
     final qty = await showDialog<double>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text('${product.name} (${formatTaka(product.price)})'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text('কয়টি নিয়েছে?'),
-            const SizedBox(height: 10),
-            Wrap(
-              spacing: 8,
-              children: [1, 2, 3, 4, 5, 10]
-                  .map(
-                    (n) => ActionChip(
-                      label: Text('$n ${product.unit}'),
-                      onPressed: () => Navigator.pop(ctx, n.toDouble()),
-                    ),
-                  )
-                  .toList(),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: qtyCtrl,
-              keyboardType:
-                  const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(
-                labelText: 'অন্য পরিমাণ (${product.unit})',
-                border: const OutlineInputBorder(),
-              ),
-            ),
-          ],
+        title: const Text('পরিমাণ লিখুন'),
+        content: TextField(
+          controller: qtyCtrl,
+          autofocus: true,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          decoration: const InputDecoration(
+            labelText: 'কয়টি / কতটুকু?',
+            border: OutlineInputBorder(),
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: const Text('বন্ধ'),
+            child: const Text('বাতিল'),
           ),
           FilledButton(
             onPressed: () {
@@ -248,13 +232,16 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                 Navigator.pop(ctx, parsed);
               }
             },
-            child: const Text('বাকিতে যোগ করুন'),
+            child: const Text('সেট করুন'),
           ),
         ],
       ),
     );
     if (qty != null) {
-      await _tapProduct(provider, product, quantity: qty);
+      setState(() {
+        _selectedQty = qty;
+        _qtyPanelOpen = false;
+      });
     }
   }
 
@@ -322,24 +309,10 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
     );
   }
 
-  Color _categoryColor(String category) {
-    switch (category) {
-      case 'চা':
-        return Colors.brown;
-      case 'সিগারেট':
-        return Colors.deepOrange;
-      case 'পান':
-        return Colors.green.shade700;
-      case 'বিস্কুট':
-        return Colors.amber.shade800;
-      default:
-        return const Color(0xFF0F766E);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<StoreProvider>();
+    final themeChoice = provider.themeChoice;
     final categories = provider.categories;
     if (!categories.contains(_selectedCategory)) {
       _selectedCategory = 'সব';
@@ -387,18 +360,18 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
       ),
       body: Column(
         children: [
-          // Active Customer Selector Card
+          // Active Customer Banner
           Container(
-            margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-            padding: const EdgeInsets.all(12),
+            margin: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+            padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
               color: selected != null
-                  ? const Color(0xFFCCFBF1)
+                  ? themeChoice.soft
                   : Colors.orange.shade50,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
                 color: selected != null
-                    ? const Color(0xFF0F766E)
+                    ? themeChoice.primary
                     : Colors.orange.shade400,
               ),
             ),
@@ -406,14 +379,14 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
               children: [
                 CircleAvatar(
                   backgroundColor: selected != null
-                      ? const Color(0xFF0F766E)
+                      ? themeChoice.primary
                       : Colors.orange.shade700,
                   child: Icon(
                     selected != null ? Icons.person : Icons.person_search,
                     color: Colors.white,
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: 10),
                 Expanded(
                   child: selected == null
                       ? const Column(
@@ -427,7 +400,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                               ),
                             ),
                             Text(
-                              'পণ্যে চাপ দিলেই কাস্টমারের খাতায় উঠবে',
+                              'নিচের তালিকা থেকে ১ ট্যাপে কাস্টমার বাছাই করুন',
                               style: TextStyle(fontSize: 12),
                             ),
                           ],
@@ -456,11 +429,11 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                               Text(
                                 '${selected.phone}  •  মোট বাকি: ${formatTaka(selected.dueAmount)}',
                                 style: TextStyle(
-                                  fontSize: 13,
-                                  fontWeight: FontWeight.w600,
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w700,
                                   color: selected.dueAmount > 0
                                       ? Colors.red.shade800
-                                      : Colors.teal.shade900,
+                                      : themeChoice.dark,
                                 ),
                               ),
                             ],
@@ -469,15 +442,142 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                 ),
                 FilledButton.tonal(
                   onPressed: () => _pickCustomerSheet(provider),
-                  child: Text(selected == null ? 'বাছাই' : 'বদলান'),
+                  child: Text(selected == null ? 'বাছাই' : 'খুঁজুন'),
                 ),
+              ],
+            ),
+          ),
+
+          // 1-Tap Quick Customer Horizontal Strip
+          SizedBox(
+            height: 40,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              scrollDirection: Axis.horizontal,
+              itemCount: provider.customers.length + 1,
+              separatorBuilder: (_, __) => const SizedBox(width: 6),
+              itemBuilder: (_, i) {
+                if (i == provider.customers.length) {
+                  return ActionChip(
+                    avatar: const Icon(Icons.person_add, size: 16),
+                    label: const Text('+ নতুন কাস্টমার'),
+                    onPressed: () => showAddCustomerDialog(context),
+                  );
+                }
+                final c = provider.customers[i];
+                final isSelected = selected?.id == c.id;
+                return ChoiceChip(
+                  label: Text('${c.name} (${formatTaka(c.dueAmount)})'),
+                  selected: isSelected,
+                  onSelected: (_) => provider.selectCustomer(c),
+                );
+              },
+            ),
+          ),
+
+          // Top Quantity Selector Bar (Default 1, tap to open choices)
+          Container(
+            margin: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Colors.grey.shade300),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    InkWell(
+                      onTap: () =>
+                          setState(() => _qtyPanelOpen = !_qtyPanelOpen),
+                      borderRadius: BorderRadius.circular(10),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: themeChoice.soft,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: themeChoice.primary),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              'পরিমাণ: ${_qtyLabel(_selectedQty)}',
+                              style: TextStyle(
+                                fontWeight: FontWeight.bold,
+                                color: themeChoice.dark,
+                              ),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(
+                              _qtyPanelOpen
+                                  ? Icons.arrow_drop_up
+                                  : Icons.arrow_drop_down,
+                              color: themeChoice.dark,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () {
+                        if (_selectedQty > 1) {
+                          setState(() => _selectedQty = _selectedQty - 1);
+                        }
+                      },
+                      icon: const Icon(Icons.remove_circle_outline),
+                    ),
+                    Text(
+                      _qtyLabel(_selectedQty),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.bold,
+                        fontSize: 16,
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      onPressed: () =>
+                          setState(() => _selectedQty = _selectedQty + 1),
+                      icon: const Icon(Icons.add_circle_outline),
+                    ),
+                  ],
+                ),
+                if (_qtyPanelOpen) ...[
+                  const Divider(height: 10),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 4,
+                    children: [
+                      ...[1, 2, 3, 4, 5, 10].map(
+                        (n) => ChoiceChip(
+                          label: Text(n == 1 ? '1 (ডিফল্ট)' : '$n'),
+                          selected: _selectedQty == n.toDouble(),
+                          onSelected: (_) => setState(() {
+                            _selectedQty = n.toDouble();
+                            _qtyPanelOpen = false;
+                          }),
+                        ),
+                      ),
+                      ActionChip(
+                        label: const Text('অন্য পরিমাণ'),
+                        onPressed: _showCustomQtyDialog,
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),
 
           // Search Box
           Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 2),
             child: TextField(
               controller: _searchCtrl,
               decoration: InputDecoration(
@@ -503,7 +603,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
 
           // Category Tabs
           SizedBox(
-            height: 44,
+            height: 42,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               scrollDirection: Axis.horizontal,
@@ -524,10 +624,10 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
             ),
           ),
 
-          // Subcategory Pills (Cigarette / Biscuit / Tea subcategories)
+          // Subcategory Pills
           if (subcategories.isNotEmpty)
             SizedBox(
-              height: 40,
+              height: 38,
               child: ListView.separated(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
                 scrollDirection: Axis.horizontal,
@@ -547,20 +647,8 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
             ),
 
           const SizedBox(height: 4),
-          // Tap hint
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 14),
-            child: Align(
-              alignment: Alignment.centerLeft,
-              child: Text(
-                'টিপস: পণ্যে একবার চাপলে ১টি যোগ হবে, চেপে ধরলে পরিমাণ বাছাই করা যাবে।',
-                style: TextStyle(fontSize: 11, color: Colors.black54),
-              ),
-            ),
-          ),
-          const SizedBox(height: 4),
 
-          // Product Tap Grid
+          // Product Tap Grid with Pictures
           Expanded(
             child: visibleProducts.isEmpty
                 ? const Center(child: Text('কোনো পণ্য পাওয়া যায়নি'))
@@ -569,30 +657,27 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
-                      childAspectRatio: 1.45,
+                      childAspectRatio: 1.05,
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
                     ),
                     itemCount: visibleProducts.length,
                     itemBuilder: (_, i) {
                       final p = visibleProducts[i];
-                      final color = _categoryColor(p.category);
                       return Material(
                         color: Colors.white,
                         elevation: 1.5,
-                        borderRadius: BorderRadius.circular(14),
+                        borderRadius: BorderRadius.circular(16),
                         child: InkWell(
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: BorderRadius.circular(16),
                           onTap: () => _tapProduct(provider, p),
-                          onLongPress: () => _showQuantityPicker(provider, p),
                           child: Container(
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(14),
+                              borderRadius: BorderRadius.circular(16),
                               border: Border.all(color: Colors.grey.shade200),
                             ),
                             child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
                                 Row(
@@ -601,45 +686,70 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                                   children: [
                                     Container(
                                       padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
+                                        horizontal: 6,
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: color.withOpacity(0.12),
+                                        color: Colors.grey.shade100,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
                                         p.subcategory,
-                                        style: TextStyle(
+                                        style: const TextStyle(
                                           fontSize: 10,
                                           fontWeight: FontWeight.w600,
-                                          color: color,
                                         ),
                                       ),
                                     ),
-                                    Icon(
-                                      Icons.add_circle_outline,
-                                      size: 18,
-                                      color: color,
+                                    Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 6,
+                                        vertical: 2,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: themeChoice.soft,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: Text(
+                                        '× ${_qtyLabel(_selectedQty)}',
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          fontWeight: FontWeight.bold,
+                                          color: themeChoice.dark,
+                                        ),
+                                      ),
                                     ),
                                   ],
                                 ),
+                                ProductVisual(product: p, size: 54),
                                 Text(
                                   p.name,
-                                  maxLines: 2,
+                                  maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.bold,
-                                    fontSize: 14,
+                                    fontSize: 13.5,
                                   ),
                                 ),
-                                Text(
-                                  '${formatTaka(p.price)} / ${p.unit}',
-                                  style: TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 15,
-                                    color: color,
-                                  ),
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Text(
+                                      '${formatTaka(p.price)} / ${p.unit}',
+                                      style: TextStyle(
+                                        fontWeight: FontWeight.bold,
+                                        fontSize: 13.5,
+                                        color: themeChoice.primary,
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.add_circle,
+                                      size: 20,
+                                      color: themeChoice.primary,
+                                    ),
+                                  ],
                                 ),
                               ],
                             ),

@@ -37,6 +37,7 @@ class Product {
   final String subcategory;
   final double price;
   final String unit;
+  final String imageKey;
   final bool isActive;
 
   const Product({
@@ -46,6 +47,7 @@ class Product {
     required this.subcategory,
     required this.price,
     required this.unit,
+    this.imageKey = '',
     this.isActive = true,
   });
 
@@ -57,6 +59,7 @@ class Product {
       subcategory: (json['subcategory'] ?? 'সাধারণ').toString(),
       price: (json['price'] as num).toDouble(),
       unit: (json['unit'] ?? 'পিস').toString(),
+      imageKey: (json['image_key'] ?? '').toString(),
       isActive: json['is_active'] as bool? ?? true,
     );
   }
@@ -68,6 +71,7 @@ class Product {
         'subcategory': subcategory,
         'price': price,
         'unit': unit,
+        'image_key': imageKey,
         'is_active': isActive,
       };
 
@@ -78,6 +82,7 @@ class Product {
     String? subcategory,
     double? price,
     String? unit,
+    String? imageKey,
     bool? isActive,
   }) {
     return Product(
@@ -87,6 +92,7 @@ class Product {
       subcategory: subcategory ?? this.subcategory,
       price: price ?? this.price,
       unit: unit ?? this.unit,
+      imageKey: imageKey ?? this.imageKey,
       isActive: isActive ?? this.isActive,
     );
   }

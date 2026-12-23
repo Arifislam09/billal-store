@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/store_models.dart';
 import '../state/store_provider.dart';
+import '../widgets/product_visual.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key});
@@ -216,6 +217,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
                 final p = list[i];
                 return Card(
                   child: ListTile(
+                    leading: ProductVisual(product: p, size: 46),
                     title: Text(
                       p.name,
                       style: const TextStyle(fontWeight: FontWeight.bold),
@@ -226,10 +228,10 @@ class _ProductsScreenState extends State<ProductsScreen> {
                       children: [
                         Text(
                           '${formatTaka(p.price)} / ${p.unit}',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 15,
-                            color: Color(0xFF0F766E),
+                            color: provider.themeChoice.primary,
                           ),
                         ),
                         PopupMenuButton<String>(

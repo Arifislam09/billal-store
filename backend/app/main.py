@@ -101,6 +101,7 @@ async def get_current_user(
 
 
 def _row_to_product(row: aiosqlite.Row) -> ProductOut:
+    keys = row.keys()
     return ProductOut(
         id=row["id"],
         name=row["name"],
@@ -108,6 +109,7 @@ def _row_to_product(row: aiosqlite.Row) -> ProductOut:
         subcategory=row["subcategory"],
         price=float(row["price"]),
         unit=row["unit"],
+        image_key=str(row["image_key"]) if "image_key" in keys else "",
         is_active=bool(row["is_active"]),
     )
 
@@ -418,8 +420,8 @@ async def create_product(
     async with get_db() as db:
         cur = await db.execute(
             """
-            INSERT INTO products (owner_id, name, category, subcategory, price, unit, is_active)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO products (owner_id, name, category, subcategory, price, unit, image_key, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user["id"],
@@ -428,6 +430,7 @@ async def create_product(
                 body.subcategory.strip(),
                 float(body.price),
                 body.unit.strip(),
+                body.image_key.strip(),
                 1 if body.is_active else 0,
             ),
         )
@@ -471,6 +474,11 @@ async def update_product(
             else float(existing["price"])
         )
         unit = body.unit.strip() if body.unit is not None else existing["unit"]
+        image_key = (
+            body.image_key.strip()
+            if body.image_key is not None
+            else str(existing["image_key"])
+        )
         is_active = (
             (1 if body.is_active else 0)
             if body.is_active is not None
@@ -480,7 +488,7 @@ async def update_product(
         await db.execute(
             """
             UPDATE products
-            SET name = ?, category = ?, subcategory = ?, price = ?, unit = ?, is_active = ?
+            SET name = ?, category = ?, subcategory = ?, price = ?, unit = ?, image_key = ?, is_active = ?
             WHERE id = ? AND owner_id = ?
             """,
             (
@@ -489,6 +497,7 @@ async def update_product(
                 subcategory,
                 price,
                 unit,
+                image_key,
                 is_active,
                 product_id,
                 user["id"],

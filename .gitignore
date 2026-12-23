@@ -2,6 +2,9 @@ __pycache__/
 *.py[cod]
 *.db
 *.sqlite3
+*.apk
+apk_release/
+billal_cpanel_upload.zip
 .env
 .venv/
 .pytest_cache/

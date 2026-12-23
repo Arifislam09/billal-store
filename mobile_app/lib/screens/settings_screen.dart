@@ -80,12 +80,70 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: _StatCard(
                   title: 'মোট পণ্য',
                   value: '${summary?.totalProducts ?? provider.products.length} টি',
-                  color: const Color(0xFF0F766E),
+                  color: provider.themeChoice.primary,
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 14),
+
+          // Theme Color Picker Card
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'অ্যাপের কালার পরিবর্তন',
+                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  ),
+                  const SizedBox(height: 4),
+                  const Text(
+                    'পছন্দের রঙ বাছাই করুন:',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 8,
+                    children: appThemeChoices.map((choice) {
+                      final active = choice.id == provider.themeId;
+                      return GestureDetector(
+                        onTap: () => provider.setThemeId(choice.id),
+                        child: Container(
+                          width: 38,
+                          height: 38,
+                          decoration: BoxDecoration(
+                            color: choice.primary,
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: active ? Colors.black : Colors.white,
+                              width: active ? 3 : 2,
+                            ),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Colors.black12,
+                                blurRadius: 4,
+                              ),
+                            ],
+                          ),
+                          child: active
+                              ? const Icon(
+                                  Icons.check,
+                                  color: Colors.white,
+                                  size: 20,
+                                )
+                              : null,
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
 
           // Store Profile Card
           Card(

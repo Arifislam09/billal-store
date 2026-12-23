@@ -8,7 +8,7 @@ from typing import AsyncIterator
 import aiosqlite
 
 from app.config import settings
-from app.seed_data import DEFAULT_PRODUCTS
+from app.seed_data import DEFAULT_PRODUCTS, IMAGE_KEY_BY_NAME
 
 SCHEMA_SQL = """
 PRAGMA foreign_keys = ON;
@@ -36,6 +36,7 @@ CREATE TABLE IF NOT EXISTS products (
     subcategory TEXT NOT NULL DEFAULT 'সাধারণ',
     price REAL NOT NULL CHECK (price >= 0),
     unit TEXT NOT NULL DEFAULT 'পিস',
+    image_key TEXT NOT NULL DEFAULT '',
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
@@ -86,11 +87,28 @@ CREATE INDEX IF NOT EXISTS idx_ledger_customer
 _initialized_paths: set[str] = set()
 
 
+async def _ensure_migrations(db: aiosqlite.Connection) -> None:
+    """Apply safe schema migrations and backfill product image keys."""
+    cur = await db.execute("PRAGMA table_info(products)")
+    cols = {row[1] for row in await cur.fetchall()}
+    if "image_key" not in cols:
+        await db.execute(
+            "ALTER TABLE products ADD COLUMN image_key TEXT NOT NULL DEFAULT ''"
+        )
+    for name, img_key in IMAGE_KEY_BY_NAME.items():
+        await db.execute(
+            "UPDATE products SET image_key = ? WHERE name = ? AND (image_key IS NULL OR image_key = '')",
+            (img_key, name),
+        )
+    await db.commit()
+
+
 async def init_db(db_path: str | None = None) -> None:
     """Create tables if they do not exist."""
     target = db_path or settings.database_path
     async with aiosqlite.connect(target) as db:
         await db.executescript(SCHEMA_SQL)
+        await _ensure_migrations(db)
         await db.commit()
     _initialized_paths.add(target)
 
@@ -104,6 +122,7 @@ async def get_db(db_path: str | None = None) -> AsyncIterator[aiosqlite.Connecti
     await db.execute("PRAGMA foreign_keys = ON;")
     if target not in _initialized_paths:
         await db.executescript(SCHEMA_SQL)
+        await _ensure_migrations(db)
         await db.commit()
         _initialized_paths.add(target)
     try:
@@ -123,8 +142,8 @@ async def ensure_owner_seeded(db: aiosqlite.Connection, owner_id: int) -> None:
 
     await db.executemany(
         """
-        INSERT INTO products (owner_id, name, category, subcategory, price, unit)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO products (owner_id, name, category, subcategory, price, unit, image_key)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
         [
             (
@@ -134,6 +153,7 @@ async def ensure_owner_seeded(db: aiosqlite.Connection, owner_id: int) -> None:
                 str(item["subcategory"]),
                 float(item["price"]),
                 str(item["unit"]),
+                str(item.get("image_key", "")),
             )
             for item in DEFAULT_PRODUCTS
         ],

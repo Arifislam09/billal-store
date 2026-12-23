@@ -49,6 +49,7 @@ class ProductIn(BaseModel):
     subcategory: str = Field("সাধারণ", min_length=1, max_length=60)
     price: float = Field(..., ge=0)
     unit: str = Field("পিস", min_length=1, max_length=30)
+    image_key: str = Field("", max_length=60)
     is_active: bool = True
 
 
@@ -58,6 +59,7 @@ class ProductUpdateIn(BaseModel):
     subcategory: Optional[str] = Field(None, min_length=1, max_length=60)
     price: Optional[float] = Field(None, ge=0)
     unit: Optional[str] = Field(None, min_length=1, max_length=30)
+    image_key: Optional[str] = Field(None, max_length=60)
     is_active: Optional[bool] = None
 
 
@@ -68,6 +70,7 @@ class ProductOut(BaseModel):
     subcategory: str
     price: float
     unit: str
+    image_key: str = ""
     is_active: bool
 
 

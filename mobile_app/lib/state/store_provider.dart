@@ -1,8 +1,62 @@
-import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
 
 import '../models/store_models.dart';
 import '../services/api_client.dart';
 import '../services/local_store.dart';
+
+class AppThemeChoice {
+  final String id;
+  final String name;
+  final Color primary;
+  final Color dark;
+  final Color soft;
+
+  const AppThemeChoice({
+    required this.id,
+    required this.name,
+    required this.primary,
+    required this.dark,
+    required this.soft,
+  });
+}
+
+const List<AppThemeChoice> appThemeChoices = [
+  AppThemeChoice(
+    id: 'royal',
+    name: 'রয়্যাল নীল',
+    primary: Color(0xFF1D4ED8),
+    dark: Color(0xFF1E3A8A),
+    soft: Color(0xFFDBEAFE),
+  ),
+  AppThemeChoice(
+    id: 'amber',
+    name: 'চা ও গোল্ড',
+    primary: Color(0xFFB45309),
+    dark: Color(0xFF78350F),
+    soft: Color(0xFFFEF3C7),
+  ),
+  AppThemeChoice(
+    id: 'purple',
+    name: 'মডার্ন বেগুনি',
+    primary: Color(0xFF6D28D9),
+    dark: Color(0xFF4C1D95),
+    soft: Color(0xFFEDE9FE),
+  ),
+  AppThemeChoice(
+    id: 'rose',
+    name: 'ক্রিমসন লাল',
+    primary: Color(0xFFBE123C),
+    dark: Color(0xFF881337),
+    soft: Color(0xFFFFE4E6),
+  ),
+  AppThemeChoice(
+    id: 'teal',
+    name: 'সবুজ টিল',
+    primary: Color(0xFF0F766E),
+    dark: Color(0xFF115E59),
+    soft: Color(0xFFCCFBF1),
+  ),
+];
 
 class StoreProvider extends ChangeNotifier {
   final LocalStore _local = LocalStore();
@@ -12,6 +66,12 @@ class StoreProvider extends ChangeNotifier {
   bool loading = false;
   bool offlineMode = false;
   String serverUrl = LocalStore.defaultServerUrl;
+  String themeId = 'royal';
+
+  AppThemeChoice get themeChoice => appThemeChoices.firstWhere(
+        (t) => t.id == themeId,
+        orElse: () => appThemeChoices.first,
+      );
 
   UserProfile? user;
   List<Product> products = [];
@@ -50,6 +110,7 @@ class StoreProvider extends ChangeNotifier {
   Future<void> initialize() async {
     serverUrl = await _local.getServerUrl();
     offlineMode = await _local.isOfflineMode();
+    themeId = await _local.getThemeId();
     _api.baseUrl = serverUrl;
     _api.accessToken = await _local.getToken();
     user = await _local.getUser();
@@ -58,6 +119,12 @@ class StoreProvider extends ChangeNotifier {
       await refreshAll();
     }
     initialized = true;
+    notifyListeners();
+  }
+
+  Future<void> setThemeId(String id) async {
+    themeId = id;
+    await _local.setThemeId(id);
     notifyListeners();
   }
 

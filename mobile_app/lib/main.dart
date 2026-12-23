@@ -21,16 +21,17 @@ class BillalStoreApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<StoreProvider>();
+    final themeChoice = provider.themeChoice;
 
     return MaterialApp(
       title: 'বিল্লাল স্টোর',
       debugShowCheckedModeBanner: false,
       theme: ThemeData(
         useMaterial3: true,
-        colorSchemeSeed: const Color(0xFF0F766E),
-        scaffoldBackgroundColor: const Color(0xFFF6F8F7),
-        appBarTheme: const AppBarTheme(
-          backgroundColor: Color(0xFF0F766E),
+        colorSchemeSeed: themeChoice.primary,
+        scaffoldBackgroundColor: const Color(0xFFF4F7FB),
+        appBarTheme: AppBarTheme(
+          backgroundColor: themeChoice.primary,
           foregroundColor: Colors.white,
           centerTitle: false,
         ),

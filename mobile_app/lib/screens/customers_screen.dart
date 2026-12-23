@@ -81,7 +81,12 @@ class _CustomersScreenState extends State<CustomersScreen> {
             margin: const EdgeInsets.fromLTRB(12, 8, 12, 6),
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
             decoration: BoxDecoration(
-              color: const Color(0xFF0F766E),
+              gradient: LinearGradient(
+                colors: [
+                  provider.themeChoice.primary,
+                  provider.themeChoice.dark,
+                ],
+              ),
               borderRadius: BorderRadius.circular(14),
             ),
             child: Row(
