@@ -25,6 +25,7 @@ jobs:
         working-directory: mobile_app
         run: |
           flutter create . --org com.billalstore --project-name billal_store --platforms android
+          sed -i 's|gradle-.*-all.zip|gradle-8.4-all.zip|g' android/gradle/wrapper/gradle-wrapper.properties
           flutter pub get
           flutter test
           flutter build apk --release
