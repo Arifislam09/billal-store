@@ -81,6 +81,33 @@
       margin-bottom: 10px;
       box-shadow: 0 1px 3px rgba(0,0,0,0.03);
     }
+    .bill-card {
+      background: #fff;
+      border: 1.5px solid var(--border);
+      border-radius: 16px;
+      padding: 12px;
+      margin-bottom: 10px;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04);
+    }
+    .bill-card.pending-box {
+      border-color: #f59e0b;
+      background: #fffdf5;
+    }
+    .bill-details-list {
+      margin-top: 8px;
+      padding-top: 8px;
+      border-top: 1px dashed #cbd5e1;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .bill-item-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 13px;
+      gap: 6px;
+    }
     .btn {
       border: none;
       border-radius: 10px;
@@ -97,10 +124,10 @@
     .btn-primary:hover { background: var(--primary-dark); }
     .btn-tonal { background: var(--primary-soft); color: var(--primary-dark); }
     .btn-success { background: var(--success); color: #fff; }
+    .btn-warn { background: #fef3c7; color: #b45309; }
     .btn-danger { background: #fee2e2; color: var(--danger); }
     .btn-wa { background: #dcfce7; color: #15803d; }
     .btn-tg { background: #e0f2fe; color: #0369a1; }
-    .btn-sms { background: #dbeafe; color: #1d4ed8; }
     .btn-sm { padding: 6px 10px; font-size: 12px; border-radius: 8px; }
     .btn-block { width: 100%; }
     input, select, textarea {
@@ -197,11 +224,7 @@
       overflow: hidden;
       text-overflow: ellipsis;
     }
-    .cust-card-mini .c-due {
-      font-size: 11px;
-      opacity: 0.88;
-      font-weight: 600;
-    }
+    .cust-card-mini .c-due { font-size: 11px; opacity: 0.9; font-weight: 600; }
     .chips {
       display: flex;
       gap: 6px;
@@ -225,10 +248,7 @@
       color: #fff;
       border-color: var(--primary);
     }
-    .chip.sub.active {
-      background: #0f172a;
-      border-color: #0f172a;
-    }
+    .chip.sub.active { background: #0f172a; border-color: #0f172a; }
     .product-grid {
       display: grid;
       grid-template-columns: repeat(2, 1fr);
@@ -244,8 +264,12 @@
       display: flex;
       flex-direction: column;
       justify-content: space-between;
-      min-height: 140px;
+      min-height: 162px;
       user-select: none;
+    }
+    .prod-card.fav {
+      border-color: #f59e0b;
+      background: #fffdf7;
     }
     .prod-card:hover {
       border-color: var(--primary);
@@ -253,18 +277,24 @@
     }
     .prod-card:active { transform: scale(0.97); }
     .prod-img-wrap {
-      width: 56px;
-      height: 56px;
+      width: 82px;
+      height: 76px;
       border-radius: 12px;
       background: #f8fafc;
-      border: 1px solid #f1f5f9;
+      border: 1px solid #e2e8f0;
       display: flex;
       align-items: center;
       justify-content: center;
       margin: 4px auto;
       overflow: hidden;
     }
-    .prod-img-wrap svg { width: 46px; height: 46px; display: block; }
+    .prod-img-wrap img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+    .prod-img-wrap svg { width: 48px; height: 48px; display: block; }
     .badge {
       display: inline-block;
       font-size: 10px;
@@ -273,6 +303,10 @@
       border-radius: 6px;
       background: #f1f5f9;
       color: #334155;
+    }
+    .fav-badge {
+      background: #fef3c7;
+      color: #b45309;
     }
     .status-pill {
       display: inline-block;
@@ -283,6 +317,7 @@
     }
     .st-approved { background: #dcfce7; color: #15803d; }
     .st-pending { background: #fef3c7; color: #b45309; }
+    .st-revision { background: #ffedd5; color: #c2410c; }
     .st-rejected { background: #fee2e2; color: #b91c1c; }
     .prod-name { font-weight: 700; font-size: 13.5px; margin: 4px 0 3px; text-align: center; }
     .prod-footer {
@@ -336,10 +371,7 @@
       border-radius: 10px;
       position: relative;
     }
-    .nav-btn.active {
-      color: var(--primary);
-      background: var(--primary-soft);
-    }
+    .nav-btn.active { color: var(--primary); background: var(--primary-soft); }
     .nav-badge {
       position: absolute;
       top: 2px;
@@ -371,12 +403,7 @@
       border: 3px solid #fff; box-shadow: 0 2px 6px rgba(0,0,0,0.2); cursor: pointer;
     }
     .swatch.active { outline: 3px solid #0f172a; }
-    .qty-chip-row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin: 12px 0;
-    }
+    .qty-chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
     .qty-choice-btn {
       min-width: 44px;
       height: 40px;
@@ -388,11 +415,7 @@
       cursor: pointer;
       color: var(--text);
     }
-    .qty-choice-btn.active {
-      background: var(--primary);
-      color: #fff;
-      border-color: var(--primary);
-    }
+    .qty-choice-btn.active { background: var(--primary); color: #fff; border-color: var(--primary); }
     .toast {
       position: fixed;
       bottom: 24px;
@@ -425,7 +448,7 @@
     .modal {
       background: #fff;
       width: 100%;
-      max-width: 410px;
+      max-width: 420px;
       border-radius: 18px;
       padding: 16px;
       max-height: 88vh;
@@ -453,7 +476,7 @@
       </div>
     </div>
 
-    <!-- Login View (Owner PIN & Customer PIN) -->
+    <!-- Login View -->
     <div id="loginView" class="content" style="padding-bottom:24px;">
       <div class="card" style="margin-top: 10px;">
         <div class="role-tabs">
@@ -461,7 +484,6 @@
           <button id="roleCustomerTab" class="role-tab" onclick="switchLoginRole('customer')">কাস্টমার লগইন</button>
         </div>
 
-        <!-- Owner Login Form -->
         <div id="ownerLoginBox">
           <h2 style="margin:0 0 6px;font-size:17px;">বিল্লাল-এর PIN দিয়ে লগইন</h2>
           <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px;">
@@ -494,11 +516,10 @@
           </div>
         </div>
 
-        <!-- Customer Login Form -->
         <div id="customerLoginBox" class="hidden">
           <h2 style="margin:0 0 6px;font-size:17px;">কাস্টমার লগইন</h2>
           <p style="margin:0 0 12px;color:var(--muted);font-size:12.5px;">
-            আপনার WhatsApp/Telegram নম্বর ও প্রাপ্ত ৪ সংখ্যার PIN দিয়ে লগইন করে হিসাব দেখুন ও বিল সাবমিট করুন।
+            আপনার WhatsApp/Telegram নম্বর ও প্রাপ্ত ৪ সংখ্যার PIN দিয়ে একবার লগইন করে হিসাব দেখুন ও বিল সাবমিট করুন।
           </p>
           <label style="font-size:12.5px;font-weight:600;">WhatsApp / Telegram মোবাইল নম্বর</label>
           <input id="custLoginPhone" type="tel" placeholder="01XXXXXXXXX" />
@@ -511,7 +532,6 @@
 
     <!-- OWNER VIEW -->
     <div id="ownerAppView" class="content hidden">
-      <!-- Tab 0: Quick Baki & Cart -->
       <div id="tab-baki">
         <div class="cust-selector-box">
           <div id="activeCustomerBanner" class="cust-active-top"></div>
@@ -529,12 +549,11 @@
         <div id="quickProductsGrid" class="product-grid"></div>
       </div>
 
-      <!-- Tab 1: Customers -->
       <div id="tab-customers" class="hidden">
         <div class="card" style="background:linear-gradient(135deg, var(--primary), var(--primary-dark));color:#fff;border:none;">
           <div class="row-between">
             <div>
-              <small style="opacity:0.85;">মোট নিশ্চিত পাওনা</small>
+              <small style="opacity:0.85;">মোট পাওনা বাকি (পেন্ডিং সহ)</small>
               <div id="custTotalDue" style="font-size:23px;font-weight:800;">0 ৳</div>
               <small id="custPendingTotal" style="opacity:0.9;"></small>
             </div>
@@ -548,7 +567,6 @@
         <div id="customersList"></div>
       </div>
 
-      <!-- Tab 2: Products -->
       <div id="tab-products" class="hidden">
         <div class="row-between" style="margin-bottom:8px;">
           <input id="catalogSearch" type="search" placeholder="পণ্য ও মূল্য খুঁজুন..." style="margin-bottom:0;" oninput="renderCatalogProducts()" />
@@ -558,19 +576,18 @@
         <div id="catalogList"></div>
       </div>
 
-      <!-- Tab 3: Approvals, Summary & Settings -->
       <div id="tab-summary" class="hidden">
         <div class="card" style="border-color:#f59e0b;background:#fffbeb;">
           <div class="row-between" style="margin-bottom:8px;">
-            <h3 style="margin:0;font-size:15px;">কাস্টমারের পেন্ডিং বিল (অনুমোদন দিন)</h3>
+            <h3 style="margin:0;font-size:15px;">অনুমোদন ও সংশোধন অনুরোধ</h3>
             <span id="pendingApprovalBadge" class="badge" style="background:#f59e0b;color:#fff;">0 টি</span>
           </div>
           <div id="pendingApprovalsList"></div>
         </div>
 
         <div class="stats-grid">
-          <div class="stat-box"><small>নিশ্চিত পাওনা</small><strong id="sumTotalDue" class="due-red">0 ৳</strong></div>
-          <div class="stat-box"><small>পেন্ডিং বাকি</small><strong id="sumPendingDue" style="color:var(--warn);">0 ৳</strong></div>
+          <div class="stat-box"><small>মোট পাওনা (পেন্ডিং সহ)</small><strong id="sumTotalDue" class="due-red">0 ৳</strong></div>
+          <div class="stat-box"><small>এর মধ্যে পেন্ডিং</small><strong id="sumPendingDue" style="color:var(--warn);">0 ৳</strong></div>
           <div class="stat-box"><small>আজকের বাকি</small><strong id="sumTodayBaki" style="color:var(--primary);">0 ৳</strong></div>
           <div class="stat-box"><small>আজকের আদায়</small><strong id="sumTodayPaid" class="due-green">0 ৳</strong></div>
         </div>
@@ -598,23 +615,23 @@
       <div id="cust-tab-ledger">
         <div class="card" style="background:linear-gradient(135deg, var(--primary), var(--primary-dark));color:#fff;border:none;">
           <small id="cpStoreLabel" style="opacity:0.85;"></small>
-          <div style="font-size:24px;font-weight:800;margin-top:2px;">নিশ্চিত বাকি: <span id="cpDueAmount">0 ৳</span></div>
-          <div style="font-size:13px;margin-top:4px;opacity:0.95;">পেন্ডিং হিসাব: <strong id="cpPendingAmount">0 ৳</strong> • মোট জমা: <span id="cpPaidAmount">0 ৳</span></div>
+          <div style="font-size:24px;font-weight:800;margin-top:2px;">মোট বাকি: <span id="cpDueAmount">0 ৳</span></div>
+          <div style="font-size:13px;margin-top:4px;opacity:0.95;">এর মধ্যে পেন্ডিং: <strong id="cpPendingAmount">0 ৳</strong> • মোট জমা: <span id="cpPaidAmount">0 ৳</span></div>
         </div>
 
         <div id="cpNeedsOkBox" class="card hidden" style="border-color:#f59e0b;background:#fffbeb;">
-          <h3 style="margin:0 0 8px;font-size:15px;">দোকানদারের পাঠানো বিল (চেক করে OK দিন)</h3>
+          <h3 style="margin:0 0 8px;font-size:15px;">দোকানদারের পাঠানো বিল (চেক করে নিশ্চিত করুন)</h3>
           <div id="cpPendingFromOwnerList"></div>
         </div>
 
-        <h3 style="margin:6px 0 8px;font-size:15px;">আপনার সম্পূর্ণ হিসাব</h3>
+        <h3 style="margin:6px 0 8px;font-size:15px;">আপনার সম্পূর্ণ হিসাব (বিল অনুযায়ী)</h3>
         <div id="cpAllLedgerList"></div>
       </div>
 
       <div id="cust-tab-shop" class="hidden">
         <div class="card" style="background:var(--primary-soft);border-color:var(--primary);">
           <strong style="font-size:14px;">নিজে পণ্য সিলেক্ট করে বিল পাঠান</strong>
-          <div style="font-size:12px;color:var(--primary-dark);">আপনি সাবমিট করলে বিল্লাল দেখে অনুমোদন করবে।</div>
+          <div style="font-size:12px;color:var(--primary-dark);">সাবমিট করলেই হিসাবে যোগ হবে এবং বিল্লাল দেখে নিশ্চিত করবে।</div>
         </div>
         <input id="cpProdSearch" type="search" placeholder="পণ্য খুঁজুন..." oninput="renderCustomerShopProducts()" />
         <div id="cpCatChips" class="chips"></div>
@@ -630,11 +647,11 @@
       </div>
     </div>
 
-    <!-- Sticky Cart Bar (shared for Owner & Customer self-bill) -->
+    <!-- Sticky Cart Bar -->
     <div id="cartDock" class="cart-dock hidden">
       <div style="cursor:pointer;" onclick="openCartModal()">
         <div style="font-weight:800;font-size:14px;"><span id="cartCount">0</span> টি পণ্য • <span id="cartTotal">0 ৳</span></div>
-        <small style="opacity:0.8;font-size:11px;">তালিকা দেখতে এখানে চাপুন</small>
+        <small style="opacity:0.8;font-size:11px;">তালিকা দেখতে চাপুন</small>
       </div>
       <div style="display:flex;gap:6px;">
         <button class="btn btn-sm" style="background:#334155;color:#fff;" onclick="openCartModal()">দেখুন</button>
@@ -693,7 +710,7 @@
       catalogCategory: 'সব',
       cpCategory: 'সব',
       customerPortal: null,
-      cart: [], // [{product_id, product_name, category, subcategory, unit_price, unit, quantity}]
+      cart: [],
       dueOnly: false,
       toastTimer: null,
     };
@@ -758,103 +775,66 @@
       return 'snack_bun';
     }
 
-    function productSvg(p) {
+    function productVisualHtml(p) {
       const k = resolveImageKey(p);
-      if (k.startsWith('tea_') || k === 'coffee') {
-        const fillMap = { tea_red: '#b91c1c', tea_milk: '#d99b66', tea_ginger: '#c27829', tea_lemon: '#eab308', tea_malai: '#f5deb3', coffee: '#5c3317' };
-        const liquid = fillMap[k] || '#d99b66';
-        return `<svg viewBox="0 0 64 64">
-          <path d="M22 14 Q20 9 23 6 M32 13 Q30 8 33 5 M40 14 Q38 9 41 6" stroke="#94a3b8" stroke-width="2" fill="none" stroke-linecap="round"/>
-          <path d="M14 24 H46 V39 C46 47 39 52 30 52 C21 52 14 47 14 39 Z" fill="#fff" stroke="#334155" stroke-width="2.2"/>
-          <ellipse cx="30" cy="25" rx="14" ry="4" fill="${liquid}"/>
-          <path d="M46 28 H51 C54 28 55 31 55 34 C55 37 53 40 50 40 H46" fill="none" stroke="#334155" stroke-width="2.2"/>
-          <ellipse cx="30" cy="54" rx="20" ry="3.5" fill="#cbd5e1"/>
-        </svg>`;
+      return `<img src="/product-images/${esc(k)}.jpg" alt="${esc(p.name)}" loading="lazy" onerror="this.outerHTML='<span style=font-size:24px;>🛒</span>'" />`;
+    }
+
+    function sortProductsForCustomer(list, topIds) {
+      if (!topIds || !topIds.length) return list;
+      const rank = new Map(topIds.map((id, idx) => [id, idx]));
+      return [...list].sort((a, b) => {
+        const ra = rank.has(a.id) ? rank.get(a.id) : 999999;
+        const rb = rank.has(b.id) ? rank.get(b.id) : 999999;
+        if (ra !== rb) return ra - rb;
+        return 0;
+      });
+    }
+
+    // Group flat ledger entries into unified Bills (by bill_ref)
+    function groupEntriesIntoBills(entries) {
+      const bills = [];
+      const byRef = new Map();
+      for (const e of entries) {
+        const key = e.bill_ref ? e.bill_ref : `SINGLE_${e.id}`;
+        if (!byRef.has(key)) {
+          const bill = {
+            key,
+            bill_ref: e.bill_ref,
+            customer_id: e.customer_id,
+            customer_name: e.customer_name,
+            entry_type: e.entry_type,
+            created_at: e.created_at,
+            created_by: e.created_by,
+            items: [],
+            total_amount: 0,
+            status: e.status,
+            customer_note: e.customer_note || '',
+          };
+          byRef.set(key, bill);
+          bills.push(bill);
+        }
+        const b = byRef.get(key);
+        b.items.push(e);
+        if (e.status !== 'rejected') b.total_amount += Number(e.total_amount || 0);
+        // Aggregate status priority: revision_requested > pending_owner > pending_customer > approved > rejected
+        const statuses = b.items.map(x => x.status);
+        if (statuses.includes('revision_requested')) b.status = 'revision_requested';
+        else if (statuses.includes('pending_owner')) b.status = 'pending_owner';
+        else if (statuses.includes('pending_customer')) b.status = 'pending_customer';
+        else if (statuses.includes('approved')) b.status = 'approved';
+        else b.status = 'rejected';
+        if (e.customer_note) b.customer_note = e.customer_note;
       }
-      if (k === 'water') {
-        return `<svg viewBox="0 0 64 64">
-          <rect x="26" y="6" width="12" height="5" rx="1.5" fill="#0284c7"/>
-          <path d="M25 11 H39 L43 20 V54 C43 56 41 58 39 58 H25 C23 58 21 56 21 54 V20 Z" fill="#bae6fd" stroke="#0284c7" stroke-width="2"/>
-          <rect x="21" y="29" width="22" height="12" fill="#0ea5e9"/>
-          <text x="32" y="38" font-size="8" font-weight="bold" text-anchor="middle" fill="#fff">পানি</text>
-        </svg>`;
-      }
-      if (k.startsWith('bidi_')) {
-        const bg = k === 'bidi_abul' ? '#ea580c' : '#15803d';
-        return `<svg viewBox="0 0 64 64">
-          <rect x="14" y="14" width="36" height="38" rx="6" fill="#fef3c7" stroke="#92400e" stroke-width="2"/>
-          <rect x="12" y="26" width="40" height="14" rx="3" fill="${bg}"/>
-          <text x="32" y="36" font-size="9" font-weight="bold" text-anchor="middle" fill="#fff">বিড়ি</text>
-        </svg>`;
-      }
-      if (k.startsWith('cig_')) {
-        const styles = {
-          cig_benson: { body: '#eab308', cap: '#ca8a04', text: '#422006', label: 'B&H' },
-          cig_benson_pack: { body: '#facc15', cap: '#a16207', text: '#422006', label: 'B&H' },
-          cig_marlboro: { body: '#ffffff', cap: '#dc2626', text: '#111827', label: 'M' },
-          cig_goldleaf: { body: '#14532d', cap: '#eab308', text: '#fef08a', label: 'GL' },
-          cig_goldleaf_pack: { body: '#166534', cap: '#eab308', text: '#fef08a', label: 'GL' },
-          cig_johnplayer: { body: '#1e3a8a', cap: '#60a5fa', text: '#ffffff', label: 'JP' },
-          cig_navy: { body: '#1e293b', cap: '#38bdf8', text: '#ffffff', label: 'NV' },
-          cig_derby: { body: '#dc2626', cap: '#fde047', text: '#ffffff', label: 'DB' },
-          cig_pilot: { body: '#0284c7', cap: '#bae6fd', text: '#ffffff', label: 'PL' },
-          cig_hollywood: { body: '#7c2d12', cap: '#fdba74', text: '#ffffff', label: 'HW' },
-          cig_royal: { body: '#6b21a8', cap: '#f5d0fe', text: '#ffffff', label: 'RY' },
-          cig_sheikh: { body: '#0f766e', cap: '#99f6e4', text: '#ffffff', label: 'SK' },
-        };
-        const st = styles[k] || styles.cig_goldleaf;
-        return `<svg viewBox="0 0 64 64">
-          <rect x="12" y="10" width="32" height="44" rx="5" fill="${st.body}" stroke="#334155" stroke-width="2"/>
-          <path d="M12 15 C12 12 14 10 17 10 H39 C42 10 44 12 44 15 V22 H12 Z" fill="${st.cap}"/>
-          <text x="28" y="40" font-size="12" font-weight="900" text-anchor="middle" fill="${st.text}">${st.label}</text>
-          <rect x="47" y="18" width="6" height="36" rx="2" fill="#ffffff" stroke="#64748b" stroke-width="1.4"/>
-          <rect x="47" y="42" width="6" height="12" rx="1" fill="#ea580c"/>
-        </svg>`;
-      }
-      if (k.startsWith('pan_')) {
-        const dot = k === 'pan_sweet' ? '#ec4899' : (k === 'pan_jorda' || k === 'pan_baba' ? '#dc2626' : '#fef08a');
-        return `<svg viewBox="0 0 64 64">
-          <path d="M32 10 C48 18 54 34 42 48 C36 55 32 56 32 56 C32 56 28 55 22 48 C10 34 16 18 32 10 Z" fill="#16a34a" stroke="#14532d" stroke-width="2.2"/>
-          <circle cx="32" cy="30" r="7" fill="${dot}"/>
-        </svg>`;
-      }
-      if (k === 'biscuit_oreo') {
-        return `<svg viewBox="0 0 64 64">
-          <circle cx="32" cy="32" r="21" fill="#1e293b" stroke="#0f172a" stroke-width="2"/>
-          <rect x="13" y="29" width="38" height="6" rx="3" fill="#ffffff"/>
-        </svg>`;
-      }
-      if (k === 'biscuit_toast') {
-        return `<svg viewBox="0 0 64 64">
-          <path d="M16 24 C12 16 20 10 32 10 C44 10 52 16 48 24 L46 50 C46 53 43 55 40 55 H24 C21 55 18 53 18 50 Z" fill="#f59e0b" stroke="#92400e" stroke-width="2.2"/>
-          <rect x="22" y="20" width="20" height="28" rx="4" fill="#fde68a"/>
-        </svg>`;
-      }
-      if (k === 'biscuit_strawberry' || k === 'biscuit_choc' || k === 'biscuit_lexus') {
-        const cream = k === 'biscuit_strawberry' ? '#f472b6' : (k === 'biscuit_choc' ? '#78350f' : '#fef08a');
-        const shell = k === 'biscuit_choc' ? '#451a03' : '#eab308';
-        return `<svg viewBox="0 0 64 64">
-          <rect x="10" y="18" width="44" height="10" rx="5" fill="${shell}" stroke="#78350f" stroke-width="1.8"/>
-          <rect x="12" y="28" width="40" height="8" rx="3" fill="${cream}"/>
-          <rect x="10" y="36" width="44" height="10" rx="5" fill="${shell}" stroke="#78350f" stroke-width="1.8"/>
-        </svg>`;
-      }
-      if (k.startsWith('biscuit_')) {
-        return `<svg viewBox="0 0 64 64">
-          <circle cx="32" cy="32" r="20" fill="#fcd34d" stroke="#92400e" stroke-width="2.2"/>
-          <circle cx="25" cy="26" r="2" fill="#92400e"/><circle cx="38" cy="26" r="2" fill="#92400e"/>
-          <circle cx="32" cy="33" r="2" fill="#92400e"/><circle cx="25" cy="40" r="2" fill="#92400e"/>
-        </svg>`;
-      }
-      if (k === 'other_lighter') {
-        return `<svg viewBox="0 0 64 64">
-          <path d="M32 6 C38 14 38 20 32 22 C26 20 26 14 32 6 Z" fill="#f97316"/>
-          <rect x="22" y="24" width="20" height="32" rx="4" fill="#2563eb" stroke="#1e3a8a" stroke-width="2"/>
-        </svg>`;
-      }
-      return `<svg viewBox="0 0 64 64">
-        <path d="M10 42 C10 22 20 16 32 16 C44 16 54 22 54 42 C54 47 48 50 32 50 C16 50 10 47 10 42 Z" fill="#f59e0b" stroke="#92400e" stroke-width="2.2"/>
-      </svg>`;
+      return bills;
+    }
+
+    function billStatusBadge(status) {
+      if (status === 'approved') return '<span class="status-pill st-approved">নিশ্চিত</span>';
+      if (status === 'pending_owner') return '<span class="status-pill st-pending">পেন্ডিং (দোকানদার অনুমোদন বাকি)</span>';
+      if (status === 'pending_customer') return '<span class="status-pill st-pending">পেন্ডিং (কাস্টমার OK বাকি)</span>';
+      if (status === 'revision_requested') return '<span class="status-pill st-revision">সংশোধন চেয়েছে</span>';
+      return '<span class="status-pill st-rejected">বাতিল</span>';
     }
 
     async function api(path, options = {}) {
@@ -1044,14 +1024,14 @@
           <button class="btn btn-primary btn-sm" onclick="openAddCustomerModal()">+ নতুন</button>`;
         return;
       }
-      const pendingNote = cust.pending_amount > 0 ? ` • পেন্ডিং: ${taka(cust.pending_amount)}` : '';
+      const pendingNote = cust.pending_amount > 0 ? ` (পেন্ডিং: ${taka(cust.pending_amount)})` : '';
       banner.innerHTML = `
         <div style="display:flex;align-items:center;gap:10px;cursor:pointer;flex:1;" onclick="openLedgerModal(${cust.id})">
           <div class="cust-avatar">${esc(cust.name[0] || 'ক')}</div>
           <div>
             <div style="font-weight:800;font-size:15.5px;">${esc(cust.name)} <span class="badge">${cust.preferred_channel === 'telegram' ? 'Telegram' : 'WhatsApp'}</span></div>
             <div style="font-size:12px;font-weight:700;color:${cust.due_amount > 0 ? 'var(--danger)' : 'var(--primary-dark)'};">
-              নিশ্চিত: ${taka(cust.due_amount)}${pendingNote}
+              মোট বাকি: ${taka(cust.due_amount)}${pendingNote}
             </div>
           </div>
         </div>
@@ -1065,7 +1045,7 @@
       const cards = filtered.map(c => `
         <button class="cust-card-mini ${c.id === state.selectedCustomerId ? 'active' : ''}" onclick="selectCustomer(${c.id})">
           <div class="c-name">${esc(c.name)}</div>
-          <div class="c-due">${taka(c.due_amount)}${c.pending_amount > 0 ? ` (+${taka(c.pending_amount)})` : ''}</div>
+          <div class="c-due">${taka(c.due_amount)}${c.pending_amount > 0 ? ` • পেন্ডিং` : ''}</div>
         </button>
       `).join('');
       el.innerHTML = `${cards}<button class="cust-card-mini" style="border-style:dashed;color:var(--primary);" onclick="openAddCustomerModal()"><div class="c-name">+ নতুন</div><div class="c-due">কাস্টমার</div></button>`;
@@ -1112,34 +1092,41 @@
 
     function renderQuickProducts() {
       const q = document.getElementById('prodSearch').value.trim().toLowerCase();
-      const list = state.products.filter(p => {
+      let list = state.products.filter(p => {
         if (state.selectedCategory !== 'সব' && p.category !== state.selectedCategory) return false;
         if (state.selectedSubcategory !== 'সব' && p.subcategory !== state.selectedSubcategory) return false;
         if (q && !(p.name.toLowerCase().includes(q) || p.category.toLowerCase().includes(q) || p.subcategory.toLowerCase().includes(q))) return false;
         return true;
       });
+
+      const cust = state.customers.find(c => c.id === state.selectedCustomerId);
+      const topIds = cust?.top_product_ids || [];
+      list = sortProductsForCustomer(list, topIds);
+      const topSet = new Set(topIds.slice(0, 4));
+
       const grid = document.getElementById('quickProductsGrid');
       if (!list.length) {
         grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--muted);padding:24px;">কোনো পণ্য পাওয়া যায়নি</div>';
         return;
       }
-      grid.innerHTML = list.map(p => `
-        <div class="prod-card" onclick="openQtyPopupForProduct(${p.id})">
+      grid.innerHTML = list.map(p => {
+        const isFav = topSet.has(p.id);
+        return `
+        <div class="prod-card ${isFav ? 'fav' : ''}" onclick="openQtyPopupForProduct(${p.id})">
           <div class="row-between">
-            <span class="badge">${esc(p.subcategory)}</span>
+            <span class="badge ${isFav ? 'fav-badge' : ''}">${isFav ? '★ বেশি নেয়' : esc(p.subcategory)}</span>
             <span style="font-size:11px;color:var(--muted);">${esc(p.unit)}</span>
           </div>
-          <div class="prod-img-wrap">${productSvg(p)}</div>
+          <div class="prod-img-wrap">${productVisualHtml(p)}</div>
           <div class="prod-name">${esc(p.name)}</div>
           <div class="prod-footer">
             <span class="prod-price">${taka(p.price)}</span>
             <span style="color:var(--primary);font-weight:800;font-size:16px;">+</span>
           </div>
-        </div>
-      `).join('');
+        </div>`;
+      }).join('');
     }
 
-    // ---- QUANTITY POPUP ON PRODUCT TAP (NO -/+, NO "ডিফল্ট", DIRECT CUSTOM INPUT) ----
     function openQtyPopupForProduct(productId) {
       if (state.role === 'owner' && !state.selectedCustomerId) {
         showToast('আগে উপরে থেকে কাস্টমার বাছাই করুন');
@@ -1149,7 +1136,7 @@
       if (!p) return;
       openModal(`
         <div style="display:flex;align-items:center;gap:12px;margin-bottom:8px;">
-          <div class="prod-img-wrap" style="margin:0;">${productSvg(p)}</div>
+          <div class="prod-img-wrap" style="margin:0;width:62px;height:62px;">${productVisualHtml(p)}</div>
           <div>
             <h3 style="margin:0;">${esc(p.name)}</h3>
             <div style="color:var(--primary);font-weight:700;">${taka(p.price)} / ${esc(p.unit)}</div>
@@ -1173,19 +1160,11 @@
       const p = state.products.find(x => x.id === productId);
       if (!p) return;
       const existing = state.cart.find(item => item.product_id === p.id);
-      if (existing) {
-        existing.quantity += Number(quantity);
-      } else {
-        state.cart.push({
-          product_id: p.id,
-          product_name: p.name,
-          category: p.category,
-          subcategory: p.subcategory,
-          unit_price: p.price,
-          unit: p.unit,
-          quantity: Number(quantity),
-        });
-      }
+      if (existing) existing.quantity += Number(quantity);
+      else state.cart.push({
+        product_id: p.id, product_name: p.name, category: p.category,
+        subcategory: p.subcategory, unit_price: p.price, unit: p.unit, quantity: Number(quantity),
+      });
       closeModal();
       renderCartDock();
       showToast(`${p.name} × ${quantity} বিলের তালিকায় যোগ হয়েছে`);
@@ -1193,10 +1172,7 @@
 
     function renderCartDock() {
       const dock = document.getElementById('cartDock');
-      if (!state.cart.length) {
-        dock.classList.add('hidden');
-        return;
-      }
+      if (!state.cart.length) { dock.classList.add('hidden'); return; }
       dock.classList.remove('hidden');
       const total = state.cart.reduce((s, it) => s + it.unit_price * it.quantity, 0);
       const count = state.cart.reduce((s, it) => s + it.quantity, 0);
@@ -1237,12 +1213,8 @@
       if (!state.cart.length) return;
       const note = document.getElementById('cartNote')?.value?.trim() || '';
       const items = state.cart.map(it => ({
-        product_id: it.product_id,
-        product_name: it.product_name,
-        category: it.category,
-        subcategory: it.subcategory,
-        unit_price: it.unit_price,
-        quantity: it.quantity,
+        product_id: it.product_id, product_name: it.product_name, category: it.category,
+        subcategory: it.subcategory, unit_price: it.unit_price, quantity: it.quantity,
       }));
       try {
         if (state.role === 'customer') {
@@ -1251,7 +1223,7 @@
           closeModal();
           renderCartDock();
           await refreshCustomerPortal();
-          showToast('বিল পাঠানো হয়েছে — বিল্লাল অনুমোদন করলে নিশ্চিত হবে');
+          showToast('বিল পাঠানো হয়েছে ও হিসাবে যোগ হয়েছে (দোকানদার অনুমোদন করবে)');
         } else {
           if (!state.selectedCustomerId) { showToast('কাস্টমার বাছাই করুন'); return; }
           const res = await api('/bills', { method: 'POST', body: JSON.stringify({ customer_id: state.selectedCustomerId, items, note }) });
@@ -1259,7 +1231,7 @@
           closeModal();
           renderCartDock();
           await refreshAll();
-          showToast(`${res.customer.name}-এর নামে ${taka(res.total_amount)} বিল যোগ হয়েছে (পেন্ডিং)`);
+          showToast(`${res.customer.name}-এর হিসাবে ${taka(res.total_amount)} যোগ হয়েছে`);
         }
       } catch (e) { showToast(e.message); }
     }
@@ -1288,7 +1260,7 @@
         });
         closeModal();
         await refreshAll();
-        showToast(`${product_name} (${taka(unit_price)}) বিল যোগ হয়েছে`);
+        showToast(`${product_name} (${taka(unit_price)}) হিসাবে যোগ হয়েছে`);
       } catch (e) { showToast(e.message); }
     }
 
@@ -1297,20 +1269,20 @@
       localStorage.setItem('billal_selected_cust', String(id));
       renderActiveCustomerBanner();
       renderQuickCustomerStrip();
+      renderQuickProducts();
     }
 
-    // ---- ADD CUSTOMER + WHATSAPP / TELEGRAM PIN INVITE ----
     function openAddCustomerModal() {
       openModal(`
         <h3>নতুন কাস্টমার যোগ করুন</h3>
         <input id="newCustName" type="text" placeholder="কাস্টমারের নাম *" />
-        <input id="newCustPhone" type="tel" placeholder="WhatsApp / Telegram মোবাইল নম্বর (01XXXXXXXXX) *" />
+        <input id="newCustPhone" type="tel" placeholder="WhatsApp / Telegram নম্বর (01XXXXXXXXX) *" />
         <select id="newCustChannel">
           <option value="whatsapp">WhatsApp-এ মেসেজ ও PIN পাঠাবো</option>
           <option value="telegram">Telegram-এ মেসেজ ও PIN পাঠাবো</option>
         </select>
-        <input id="newCustTg" type="text" placeholder="Telegram ইউজারনেম (ঐচ্ছিক, যেমন: @rahim)" />
-        <input id="newCustAddr" type="text" placeholder="ঠিকানা / পরিচয় (ঐচ্ছিক)" />
+        <input id="newCustTg" type="text" placeholder="Telegram ইউজারনেম (ঐচ্ছিক)" />
+        <input id="newCustAddr" type="text" placeholder="ঠিকানা (ঐচ্ছিক)" />
         <div class="row-between">
           <button class="btn btn-tonal" onclick="closeModal()">বাতিল</button>
           <button class="btn btn-primary" onclick="submitNewCustomer()">সেভ ও PIN তৈরি</button>
@@ -1369,10 +1341,10 @@
       const q = document.getElementById('custSearch').value.trim().toLowerCase();
       document.getElementById('custTotalDue').textContent = taka(state.summary?.total_due || 0);
       document.getElementById('custPendingTotal').textContent = (state.summary?.pending_total || 0) > 0
-        ? `পেন্ডিং (অপেক্ষমান): ${taka(state.summary.pending_total)}`
+        ? `এর মধ্যে পেন্ডিং: ${taka(state.summary.pending_total)}`
         : 'সব হিসাব নিশ্চিত';
       const list = state.customers.filter(c => {
-        if (state.dueOnly && c.due_amount <= 0 && c.pending_amount <= 0) return false;
+        if (state.dueOnly && c.due_amount <= 0) return false;
         if (q && !(c.name.toLowerCase().includes(q) || c.phone.includes(q))) return false;
         return true;
       });
@@ -1382,7 +1354,7 @@
         return;
       }
       el.innerHTML = list.map(c => {
-        const msg = `আসসালামু আলাইকুম ${c.name}, ${state.user?.store_name || 'বিল্লাল স্টোর'}-এ আপনার নিশ্চিত বাকি ${taka(c.due_amount)}। আপনার পিন: ${c.pin_code}।`;
+        const msg = `আসসালামু আলাইকুম ${c.name}, ${state.user?.store_name || 'বিল্লাল স্টোর'}-এ আপনার মোট বাকি ${taka(c.due_amount)}। আপনার পিন: ${c.pin_code}।`;
         const waUrl = `https://wa.me/${c.whatsapp_phone}?text=${encodeURIComponent(msg)}`;
         const tgUrl = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodeURIComponent(msg)}`;
         return `
@@ -1407,17 +1379,55 @@
       }).join('');
     }
 
-    function statusBadgeHtml(e) {
-      if (e.status === 'approved') return '<span class="status-pill st-approved">নিশ্চিত</span>';
-      if (e.status === 'pending_owner') return '<span class="status-pill st-pending">পেন্ডিং (আপনার অনুমোদন বাকি)</span>';
-      if (e.status === 'pending_customer') return '<span class="status-pill st-pending">পেন্ডিং (কাস্টমার OK বাকি)</span>';
-      return '<span class="status-pill st-rejected">বাতিল</span>';
+    function renderOwnerBillCard(b, showCustomerName = false) {
+      const isPending = b.status !== 'approved' && b.status !== 'rejected';
+      const isPayment = b.entry_type === 'payment';
+      return `
+        <div class="bill-card ${isPending ? 'pending-box' : ''}">
+          <div class="row-between">
+            <div>
+              <div style="font-weight:800;font-size:14.5px;">
+                ${isPayment ? '💵 টাকা জমা' : (showCustomerName ? `${esc(b.customer_name)} — ` : '') + `🧾 বিল (${b.items.length} আইটেম)`}
+              </div>
+              <small style="color:var(--muted);">${esc(b.created_at)}</small>
+            </div>
+            <div style="text-align:right;">
+              <div class="${isPayment ? 'due-green' : 'due-red'}" style="font-size:16px;">${isPayment ? '-' : '+'}${taka(b.total_amount)}</div>
+              ${billStatusBadge(b.status)}
+            </div>
+          </div>
+
+          ${b.customer_note ? `<div style="margin-top:6px;padding:6px 8px;border-radius:8px;background:#ffedd5;color:#9a3412;font-size:12px;"><strong>কাস্টমারের নোট:</strong> ${esc(b.customer_note)}</div>` : ''}
+
+          <div class="bill-details-list">
+            ${b.items.map(e => `
+              <div class="bill-item-row">
+                <span>${esc(e.product_name)} × ${e.quantity} (${taka(e.unit_price)})</span>
+                <div style="display:flex;align-items:center;gap:6px;">
+                  <strong>${taka(e.total_amount)}</strong>
+                  ${!isPayment && e.status !== 'rejected' ? `<button class="btn btn-tonal btn-sm" style="padding:2px 7px;font-size:11px;" onclick="openEditEntryModal(${e.id}, ${b.customer_id}, '${esc(e.product_name)}', ${e.quantity}, ${e.unit_price})">✎ এডিট</button>` : ''}
+                </div>
+              </div>
+            `).join('')}
+          </div>
+
+          ${isPending ? `
+            <div style="display:flex;gap:6px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+              ${b.bill_ref
+                ? `<button class="btn btn-success btn-sm" style="flex:1;" onclick="ownerApproveBill('${esc(b.bill_ref)}', ${b.customer_id})">✓ নিশ্চিত (Approve)</button>
+                   <button class="btn btn-danger btn-sm" onclick="ownerRejectBill('${esc(b.bill_ref)}', ${b.customer_id})">× বাতিল</button>`
+                : `<button class="btn btn-success btn-sm" style="flex:1;" onclick="ownerApprove(${b.items[0].id}, ${b.customer_id})">✓ নিশ্চিত</button>
+                   <button class="btn btn-danger btn-sm" onclick="deleteLedgerItem(${b.items[0].id}, ${b.customer_id})">× বাতিল</button>`}
+            </div>` : ''}
+        </div>
+      `;
     }
 
     async function openLedgerModal(customerId) {
       try {
         const data = await api(`/customers/${customerId}/ledger`);
         const c = data.customer;
+        const bills = groupEntriesIntoBills(data.entries);
         const waUrl = `https://wa.me/${c.whatsapp_phone}?text=${encodeURIComponent(data.reminder_message)}`;
         openModal(`
           <div class="row-between">
@@ -1425,7 +1435,7 @@
             <button class="btn btn-sm btn-tonal" onclick="closeModal()">বন্ধ</button>
           </div>
           <div class="card" style="background:var(--primary);color:#fff;margin-top:10px;">
-            <div>নিশ্চিত বাকি: <strong style="font-size:20px;">${taka(c.due_amount)}</strong></div>
+            <div>মোট বাকি: <strong style="font-size:20px;">${taka(c.due_amount)}</strong></div>
             <small>পেন্ডিং: ${taka(c.pending_amount)} • জমা: ${taka(c.total_paid)} • PIN: ${esc(c.pin_code)}</small>
           </div>
           <div style="display:flex;gap:6px;margin-bottom:10px;flex-wrap:wrap;">
@@ -1433,42 +1443,72 @@
             <button class="btn btn-tg btn-sm" onclick='showCustomerPinInviteModal(${JSON.stringify(c).replace(/'/g, "&#39;")})'>PIN পাঠান</button>
             <button class="btn btn-primary btn-sm" onclick="openPaymentModal(${c.id}, ${c.due_amount})">টাকা জমা নিন</button>
           </div>
-          <div style="max-height:290px;overflow-y:auto;">
-            ${data.entries.length ? data.entries.map(e => `
-              <div class="card" style="padding:8px 10px;margin-bottom:6px;">
-                <div class="row-between">
-                  <div>
-                    <div style="font-weight:700;font-size:13px;">${e.entry_type === 'payment' ? 'টাকা জমা' : `${esc(e.product_name)} × ${e.quantity}`}</div>
-                    <small style="color:var(--muted);">${esc(e.created_at)}</small>
-                  </div>
-                  <div style="text-align:right;">
-                    <div class="${e.entry_type === 'payment' ? 'due-green' : 'due-red'}">${e.entry_type === 'payment' ? '-' : '+'}${taka(e.total_amount)}</div>
-                    ${statusBadgeHtml(e)}
-                  </div>
-                </div>
-                ${e.status !== 'approved' && e.status !== 'rejected' ? `
-                  <div style="display:flex;gap:6px;margin-top:6px;">
-                    <button class="btn btn-success btn-sm" onclick="ownerApprove(${e.id}, ${c.id})">Approve করুন</button>
-                    <button class="btn btn-danger btn-sm" onclick="deleteLedgerItem(${e.id}, ${c.id})">মুছুন</button>
-                  </div>` : ''}
-              </div>
-            `).join('') : '<p style="text-align:center;color:var(--muted);">কোনো লেনদেন নেই</p>'}
+          <div style="max-height:320px;overflow-y:auto;">
+            ${bills.length ? bills.map(b => renderOwnerBillCard(b, false)).join('') : '<p style="text-align:center;color:var(--muted);">কোনো লেনদেন নেই</p>'}
           </div>
         `);
       } catch (e) { showToast(e.message); }
     }
 
+    function openEditEntryModal(entryId, customerId, name, qty, price) {
+      openModal(`
+        <h3>বিল সংশোধন করুন</h3>
+        <label style="font-size:12px;font-weight:600;">পণ্যের নাম</label>
+        <input id="edName" type="text" value="${esc(name)}" />
+        <div class="row-between">
+          <div style="flex:1;">
+            <label style="font-size:12px;font-weight:600;">পরিমাণ</label>
+            <input id="edQty" type="number" step="0.5" min="0.5" value="${qty}" />
+          </div>
+          <div style="flex:1;">
+            <label style="font-size:12px;font-weight:600;">একক দাম (৳)</label>
+            <input id="edPrice" type="number" step="0.5" min="0" value="${price}" />
+          </div>
+        </div>
+        <div class="row-between">
+          <button class="btn btn-tonal" onclick="openLedgerModal(${customerId})">বাতিল</button>
+          <button class="btn btn-primary" onclick="submitEditEntry(${entryId}, ${customerId})">সংশোধন সেভ করুন</button>
+        </div>
+      `);
+    }
+
+    async function submitEditEntry(entryId, customerId) {
+      const product_name = document.getElementById('edName').value.trim();
+      const quantity = Number(document.getElementById('edQty').value);
+      const unit_price = Number(document.getElementById('edPrice').value);
+      if (!product_name || !(quantity > 0) || unit_price < 0) return;
+      await api(`/ledger/${entryId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ product_name, quantity, unit_price }),
+      });
+      await refreshAll();
+      await openLedgerModal(customerId);
+      showToast('বিল সংশোধন করা হয়েছে');
+    }
+
+    async function ownerApproveBill(billRef, customerId = null) {
+      await api(`/bills/${billRef}/approve`, { method: 'POST' });
+      await refreshAll();
+      if (customerId && document.getElementById('modalBackdrop').classList.contains('open')) {
+        await openLedgerModal(customerId);
+      }
+      showToast('সম্পূর্ণ বিল নিশ্চিত করা হয়েছে');
+    }
+
+    async function ownerRejectBill(billRef, customerId = null) {
+      await api(`/bills/${billRef}/reject`, { method: 'POST' });
+      await refreshAll();
+      if (customerId && document.getElementById('modalBackdrop').classList.contains('open')) {
+        await openLedgerModal(customerId);
+      }
+      showToast('বিল বাতিল করা হয়েছে');
+    }
+
     async function ownerApprove(entryId, customerId = null) {
       await api(`/ledger/${entryId}/approve`, { method: 'POST' });
       await refreshAll();
-      if (customerId) await openLedgerModal(customerId);
+      if (customerId && document.getElementById('modalBackdrop').classList.contains('open')) await openLedgerModal(customerId);
       showToast('বিল অনুমোদন করা হয়েছে');
-    }
-
-    async function ownerReject(entryId) {
-      await api(`/ledger/${entryId}/reject`, { method: 'POST' });
-      await refreshAll();
-      showToast('বিল বাতিল করা হয়েছে');
     }
 
     async function deleteLedgerItem(entryId, customerId) {
@@ -1500,7 +1540,8 @@
     }
 
     function renderPendingApprovals() {
-      const cnt = state.pendingApprovals.length;
+      const bills = groupEntriesIntoBills(state.pendingApprovals);
+      const cnt = bills.length;
       document.getElementById('pendingApprovalBadge').textContent = `${cnt} টি`;
       const navBadge = document.getElementById('navPendingBadge');
       navBadge.textContent = cnt;
@@ -1508,24 +1549,10 @@
 
       const el = document.getElementById('pendingApprovalsList');
       if (!cnt) {
-        el.innerHTML = '<div style="font-size:13px;color:var(--muted);">কাস্টমারের কোনো পেন্ডিং বিল নেই।</div>';
+        el.innerHTML = '<div style="font-size:13px;color:var(--muted);">কোনো পেন্ডিং বা সংশোধন অনুরোধ নেই।</div>';
         return;
       }
-      el.innerHTML = state.pendingApprovals.map(e => `
-        <div class="card" style="margin-bottom:6px;padding:10px;">
-          <div class="row-between">
-            <div>
-              <strong>${esc(e.customer_name)}</strong> — ${esc(e.product_name)} × ${e.quantity}
-              <div style="font-size:11px;color:var(--muted);">${esc(e.created_at)}</div>
-            </div>
-            <strong class="due-red">${taka(e.total_amount)}</strong>
-          </div>
-          <div style="display:flex;gap:6px;margin-top:8px;">
-            <button class="btn btn-success btn-sm" onclick="ownerApprove(${e.id})">✓ Approve</button>
-            <button class="btn btn-danger btn-sm" onclick="ownerReject(${e.id})">× বাতিল</button>
-          </div>
-        </div>
-      `).join('');
+      el.innerHTML = bills.map(b => renderOwnerBillCard(b, true)).join('');
     }
 
     function renderCatalogProducts() {
@@ -1538,7 +1565,7 @@
       document.getElementById('catalogList').innerHTML = list.map(p => `
         <div class="card row-between">
           <div style="display:flex;align-items:center;gap:10px;">
-            <div class="prod-img-wrap" style="margin:0;width:46px;height:46px;">${productSvg(p)}</div>
+            <div class="prod-img-wrap" style="margin:0;width:48px;height:48px;">${productVisualHtml(p)}</div>
             <div>
               <div style="font-weight:700;">${esc(p.name)}</div>
               <small style="color:var(--muted);">${esc(p.category)} • ${esc(p.subcategory)}</small>
@@ -1650,6 +1677,45 @@
     }
 
     // ---- CUSTOMER PORTAL FLOW ----
+    function renderCustomerBillCard(b, showActionButtons = false) {
+      const isPayment = b.entry_type === 'payment';
+      const isPendingCust = b.status === 'pending_customer';
+      return `
+        <div class="bill-card ${isPendingCust ? 'pending-box' : ''}">
+          <div class="row-between">
+            <div>
+              <div style="font-weight:800;font-size:14.5px;">
+                ${isPayment ? '💵 টাকা জমা' : `🧾 বিল (${b.items.length} আইটেম)`}
+              </div>
+              <small style="color:var(--muted);">${esc(b.created_at)}</small>
+            </div>
+            <div style="text-align:right;">
+              <div class="${isPayment ? 'due-green' : 'due-red'}" style="font-size:16px;">${isPayment ? '-' : '+'}${taka(b.total_amount)}</div>
+              ${billStatusBadge(b.status)}
+            </div>
+          </div>
+
+          <div class="bill-details-list">
+            ${b.items.map(e => `
+              <div class="bill-item-row">
+                <span>${esc(e.product_name)} × ${e.quantity} (${taka(e.unit_price)})</span>
+                <strong>${taka(e.total_amount)}</strong>
+              </div>
+            `).join('')}
+          </div>
+
+          ${showActionButtons && isPendingCust ? `
+            <div style="display:flex;gap:8px;margin-top:10px;padding-top:8px;border-top:1px solid var(--border);">
+              ${b.bill_ref
+                ? `<button class="btn btn-success btn-sm" style="flex:1;" onclick="customerConfirmBill('${esc(b.bill_ref)}')">✓ নিশ্চিত (OK)</button>
+                   <button class="btn btn-warn btn-sm" onclick="openCustomerEditReqModal('${esc(b.bill_ref)}', null)">✎ ঠিক করতে বলুন</button>`
+                : `<button class="btn btn-success btn-sm" style="flex:1;" onclick="customerConfirmEntry(${b.items[0].id})">✓ নিশ্চিত (OK)</button>
+                   <button class="btn btn-warn btn-sm" onclick="openCustomerEditReqModal(null, ${b.items[0].id})">✎ ঠিক করতে বলুন</button>`}
+            </div>` : ''}
+        </div>
+      `;
+    }
+
     async function refreshCustomerPortal() {
       try {
         const [portal, products] = await Promise.all([
@@ -1667,37 +1733,14 @@
         document.getElementById('cpPendingAmount').textContent = taka(c.pending_amount);
         document.getElementById('cpPaidAmount').textContent = taka(c.total_paid);
 
-        const needsOk = portal.entries.filter(e => e.status === 'pending_customer');
-        document.getElementById('cpNeedsOkBox').classList.toggle('hidden', needsOk.length === 0);
-        document.getElementById('cpPendingFromOwnerList').innerHTML = needsOk.map(e => `
-          <div class="card" style="padding:10px;margin-bottom:6px;">
-            <div class="row-between">
-              <div>
-                <strong>${esc(e.product_name)} × ${e.quantity}</strong>
-                <div style="font-size:11px;color:var(--muted);">${esc(e.created_at)}</div>
-              </div>
-              <strong class="due-red">${taka(e.total_amount)}</strong>
-            </div>
-            <div style="display:flex;gap:8px;margin-top:8px;">
-              <button class="btn btn-success btn-sm" style="flex:1;" onclick="customerConfirm(${e.id})">✓ OK (ঠিক আছে)</button>
-              <button class="btn btn-danger btn-sm" onclick="customerReject(${e.id})">ভুল আছে</button>
-            </div>
-          </div>
-        `).join('');
+        const allBills = groupEntriesIntoBills(portal.entries);
+        const needsOkBills = allBills.filter(b => b.status === 'pending_customer');
 
-        document.getElementById('cpAllLedgerList').innerHTML = portal.entries.length
-          ? portal.entries.map(e => `
-              <div class="card row-between">
-                <div>
-                  <div style="font-weight:700;">${e.entry_type === 'payment' ? 'টাকা জমা' : `${esc(e.product_name)} × ${e.quantity}`}</div>
-                  <small style="color:var(--muted);">${esc(e.created_at)}</small>
-                </div>
-                <div style="text-align:right;">
-                  <div class="${e.entry_type === 'payment' ? 'due-green' : 'due-red'}">${e.entry_type === 'payment' ? '-' : '+'}${taka(e.total_amount)}</div>
-                  ${statusBadgeHtml(e)}
-                </div>
-              </div>
-            `).join('')
+        document.getElementById('cpNeedsOkBox').classList.toggle('hidden', needsOkBills.length === 0);
+        document.getElementById('cpPendingFromOwnerList').innerHTML = needsOkBills.map(b => renderCustomerBillCard(b, true)).join('');
+
+        document.getElementById('cpAllLedgerList').innerHTML = allBills.length
+          ? allBills.map(b => renderCustomerBillCard(b, true)).join('')
           : '<div class="card" style="text-align:center;color:var(--muted);">কোনো হিসাব নেই</div>';
 
         document.getElementById('cpProfileDetails').innerHTML = `
@@ -1714,16 +1757,40 @@
       }
     }
 
-    async function customerConfirm(entryId) {
+    async function customerConfirmBill(billRef) {
+      await api(`/customer-portal/bills/${billRef}/confirm`, { method: 'POST' });
+      await refreshCustomerPortal();
+      showToast('সম্পূর্ণ বিল নিশ্চিত (OK) করা হয়েছে');
+    }
+
+    async function customerConfirmEntry(entryId) {
       await api(`/customer-portal/ledger/${entryId}/confirm`, { method: 'POST' });
       await refreshCustomerPortal();
       showToast('বিল নিশ্চিত (OK) করা হয়েছে');
     }
 
-    async function customerReject(entryId) {
-      await api(`/customer-portal/ledger/${entryId}/reject`, { method: 'POST' });
+    function openCustomerEditReqModal(billRef, entryId) {
+      openModal(`
+        <h3>দোকানদারকে সংশোধনের অনুরোধ</h3>
+        <p style="font-size:13px;color:var(--muted);margin:0 0 10px;">কী ভুল হয়েছে লিখুন—দোকানদার বিলটি দেখে এডিট করে দেবে:</p>
+        <input id="custEditNote" type="text" placeholder="যেমন: দুধ চা ২ কাপ না ১ কাপ হবে" />
+        <div class="row-between">
+          <button class="btn btn-tonal" onclick="closeModal()">বাতিল</button>
+          <button class="btn btn-primary" onclick="submitCustomerEditReq('${billRef || ''}', ${entryId || 'null'})">অনুরোধ পাঠান</button>
+        </div>
+      `);
+    }
+
+    async function submitCustomerEditReq(billRef, entryId) {
+      const note = document.getElementById('custEditNote').value.trim();
+      if (billRef) {
+        await api(`/customer-portal/bills/${billRef}/request-edit`, { method: 'POST', body: JSON.stringify({ note }) });
+      } else if (entryId) {
+        await api(`/customer-portal/ledger/${entryId}/request-edit`, { method: 'POST', body: JSON.stringify({ note }) });
+      }
+      closeModal();
       await refreshCustomerPortal();
-      showToast('বিল বাতিল হিসেবে চিহ্নিত হয়েছে');
+      showToast('সংশোধনের অনুরোধ দোকানদারের কাছে পাঠানো হয়েছে');
     }
 
     function renderCustomerShopProducts() {
@@ -1732,25 +1799,31 @@
         `<button class="chip ${c === state.cpCategory ? 'active' : ''}" onclick="state.cpCategory='${esc(c)}';renderCustomerShopProducts();">${esc(c)}</button>`
       ).join('');
       const q = (document.getElementById('cpProdSearch')?.value || '').trim().toLowerCase();
-      const list = state.products.filter(p => {
+      let list = state.products.filter(p => {
         if (state.cpCategory !== 'সব' && p.category !== state.cpCategory) return false;
         if (q && !p.name.toLowerCase().includes(q)) return false;
         return true;
       });
-      document.getElementById('cpProductsGrid').innerHTML = list.map(p => `
-        <div class="prod-card" onclick="openQtyPopupForProduct(${p.id})">
+      const topIds = state.customerPortal?.customer?.top_product_ids || [];
+      list = sortProductsForCustomer(list, topIds);
+      const topSet = new Set(topIds.slice(0, 4));
+
+      document.getElementById('cpProductsGrid').innerHTML = list.map(p => {
+        const isFav = topSet.has(p.id);
+        return `
+        <div class="prod-card ${isFav ? 'fav' : ''}" onclick="openQtyPopupForProduct(${p.id})">
           <div class="row-between">
-            <span class="badge">${esc(p.subcategory)}</span>
+            <span class="badge ${isFav ? 'fav-badge' : ''}">${isFav ? '★ বেশি নেন' : esc(p.subcategory)}</span>
             <span style="font-size:11px;color:var(--muted);">${esc(p.unit)}</span>
           </div>
-          <div class="prod-img-wrap">${productSvg(p)}</div>
+          <div class="prod-img-wrap">${productVisualHtml(p)}</div>
           <div class="prod-name">${esc(p.name)}</div>
           <div class="prod-footer">
             <span class="prod-price">${taka(p.price)}</span>
             <span style="color:var(--primary);font-weight:800;font-size:16px;">+</span>
           </div>
-        </div>
-      `).join('');
+        </div>`;
+      }).join('');
     }
 
     function switchCustomerTab(tab, btn) {

@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
     customer_id INTEGER NOT NULL,
     entry_type TEXT NOT NULL CHECK (entry_type IN ('baki', 'payment')),
     bill_ref TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending_customer', 'pending_owner', 'approved', 'rejected')),
+    status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending_customer', 'pending_owner', 'revision_requested', 'approved', 'rejected')),
     created_by TEXT NOT NULL DEFAULT 'owner' CHECK (created_by IN ('owner', 'customer')),
     product_id INTEGER,
     product_name TEXT NOT NULL DEFAULT '',
@@ -81,6 +81,7 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
     unit_price REAL NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
     total_amount REAL NOT NULL CHECK (total_amount > 0),
     note TEXT NOT NULL DEFAULT '',
+    customer_note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
     FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
@@ -120,6 +121,58 @@ async def _ensure_migrations(db: aiosqlite.Connection) -> None:
     await _add_column_if_missing(
         db, "ledger_entries", "created_by", "TEXT NOT NULL DEFAULT 'owner'"
     )
+    await _add_column_if_missing(
+        db, "ledger_entries", "customer_note", "TEXT NOT NULL DEFAULT ''"
+    )
+
+    # Upgrade ledger_entries CHECK constraint if created before 'revision_requested'
+    ddl_cur = await db.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='ledger_entries'"
+    )
+    ddl_row = await ddl_cur.fetchone()
+    if ddl_row and ddl_row[0] and "revision_requested" not in ddl_row[0]:
+        await db.execute("PRAGMA foreign_keys = OFF;")
+        await db.executescript(
+            """
+            CREATE TABLE ledger_entries_new (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                owner_id INTEGER NOT NULL,
+                customer_id INTEGER NOT NULL,
+                entry_type TEXT NOT NULL CHECK (entry_type IN ('baki', 'payment')),
+                bill_ref TEXT NOT NULL DEFAULT '',
+                status TEXT NOT NULL DEFAULT 'approved' CHECK (status IN ('pending_customer', 'pending_owner', 'revision_requested', 'approved', 'rejected')),
+                created_by TEXT NOT NULL DEFAULT 'owner' CHECK (created_by IN ('owner', 'customer')),
+                product_id INTEGER,
+                product_name TEXT NOT NULL DEFAULT '',
+                category TEXT NOT NULL DEFAULT '',
+                subcategory TEXT NOT NULL DEFAULT '',
+                quantity REAL NOT NULL DEFAULT 1 CHECK (quantity > 0),
+                unit_price REAL NOT NULL DEFAULT 0 CHECK (unit_price >= 0),
+                total_amount REAL NOT NULL CHECK (total_amount > 0),
+                note TEXT NOT NULL DEFAULT '',
+                customer_note TEXT NOT NULL DEFAULT '',
+                created_at TEXT NOT NULL DEFAULT (datetime('now')),
+                FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE,
+                FOREIGN KEY (customer_id) REFERENCES customers(id) ON DELETE CASCADE,
+                FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL
+            );
+            INSERT INTO ledger_entries_new (
+                id, owner_id, customer_id, entry_type, bill_ref, status, created_by,
+                product_id, product_name, category, subcategory, quantity, unit_price,
+                total_amount, note, customer_note, created_at
+            )
+            SELECT
+                id, owner_id, customer_id, entry_type, bill_ref, status, created_by,
+                product_id, product_name, category, subcategory, quantity, unit_price,
+                total_amount, note, customer_note, created_at
+            FROM ledger_entries;
+            DROP TABLE ledger_entries;
+            ALTER TABLE ledger_entries_new RENAME TO ledger_entries;
+            CREATE INDEX IF NOT EXISTS idx_ledger_customer
+                ON ledger_entries(owner_id, customer_id, created_at DESC);
+            """
+        )
+        await db.execute("PRAGMA foreign_keys = ON;")
 
     for name, img_key in IMAGE_KEY_BY_NAME.items():
         await db.execute(

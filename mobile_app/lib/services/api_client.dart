@@ -297,6 +297,40 @@ class BillalApiClient {
     _decode(res);
   }
 
+  Future<void> approveBill(String billRef) async {
+    final res = await http
+        .post(_uri('/bills/$billRef/approve'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
+  Future<void> rejectBill(String billRef) async {
+    final res = await http
+        .post(_uri('/bills/$billRef/reject'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
+  Future<void> editLedgerEntry({
+    required int entryId,
+    required String productName,
+    required double quantity,
+    required double unitPrice,
+  }) async {
+    final res = await http
+        .patch(
+          _uri('/ledger/$entryId'),
+          headers: _headers,
+          body: jsonEncode({
+            'product_name': productName,
+            'quantity': quantity,
+            'unit_price': unitPrice,
+          }),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
   Future<Map<String, dynamic>> addPayment({
     required int customerId,
     required double amount,
@@ -374,9 +408,31 @@ class BillalApiClient {
     _decode(res);
   }
 
-  Future<void> customerRejectEntry(int entryId) async {
+  Future<void> customerConfirmBill(String billRef) async {
     final res = await http
-        .post(_uri('/customer-portal/ledger/$entryId/reject'), headers: _headers)
+        .post(_uri('/customer-portal/bills/$billRef/confirm'), headers: _headers)
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
+  Future<void> customerRequestBillEdit(String billRef, String note) async {
+    final res = await http
+        .post(
+          _uri('/customer-portal/bills/$billRef/request-edit'),
+          headers: _headers,
+          body: jsonEncode({'note': note}),
+        )
+        .timeout(const Duration(seconds: 10));
+    _decode(res);
+  }
+
+  Future<void> customerRequestEntryEdit(int entryId, String note) async {
+    final res = await http
+        .post(
+          _uri('/customer-portal/ledger/$entryId/request-edit'),
+          headers: _headers,
+          body: jsonEncode({'note': note}),
+        )
         .timeout(const Duration(seconds: 10));
     _decode(res);
   }

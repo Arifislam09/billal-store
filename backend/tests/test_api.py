@@ -132,7 +132,7 @@ def test_two_way_bill_approval_customer_pin_and_payment(client: TestClient):
     tea = next(p for p in products if p["name"] == "দুধ চা")
     cig = next(p for p in products if p["name"] == "গোল্ডলিফ")
 
-    # 1. Owner submits multi-item bill -> starts pending_customer
+    # 1. Owner submits multi-item bill -> starts pending_customer, ALREADY counted in due_amount
     bill_res = client.post(
         "/bills",
         json={
@@ -146,43 +146,91 @@ def test_two_way_bill_approval_customer_pin_and_payment(client: TestClient):
     )
     assert bill_res.status_code == 201
     bill = bill_res.json()
+    bill_ref = bill["bill_ref"]
     assert bill["total_amount"] == 43.0
     assert bill["status"] == "pending_customer"
     assert bill["customer"]["pending_amount"] == 43.0
-    assert bill["customer"]["due_amount"] == 0.0
+    assert bill["customer"]["due_amount"] == 43.0
 
-    # Customer views ledger & confirms OK on each entry
+    # Customer cannot reject/cancel a bill
     portal = client.get("/customer-portal/me", headers=cust_headers).json()
     assert len(portal["entries"]) == 2
-    for e in portal["entries"]:
-        conf = client.post(
-            f"/customer-portal/ledger/{e['id']}/confirm", headers=cust_headers
-        )
-        assert conf.status_code == 200
+    tea_entry = next(e for e in portal["entries"] if e["product_name"] == "দুধ চা")
+    forbid_res = client.post(
+        f"/customer-portal/ledger/{tea_entry['id']}/reject", headers=cust_headers
+    )
+    assert forbid_res.status_code == 403
 
-    # 2. Customer submits their own bill -> starts pending_owner
+    # Customer requests edit on the grouped bill -> still in due_amount, goes to owner's queue
+    edit_req = client.post(
+        f"/customer-portal/bills/{bill_ref}/request-edit",
+        json={"note": "দুধ চা ১ কাপ হবে"},
+        headers=cust_headers,
+    )
+    assert edit_req.status_code == 200
+    assert edit_req.json()["customer"]["due_amount"] == 43.0
+
+    pending = client.get("/pending-approvals", headers=owner_headers).json()
+    assert len(pending) == 2
+    assert pending[0]["status"] == "revision_requested"
+    assert pending[0]["customer_note"] == "দুধ চা ১ কাপ হবে"
+
+    # Owner edits tea quantity from 2 -> 1 (15 + 13 = 28)
+    edited = client.patch(
+        f"/ledger/{tea_entry['id']}",
+        json={"quantity": 1},
+        headers=owner_headers,
+    )
+    assert edited.status_code == 200
+    assert edited.json()["customer"]["due_amount"] == 28.0
+
+    # Customer confirms the ENTIRE grouped bill with 1 click
+    conf_bill = client.post(
+        f"/customer-portal/bills/{bill_ref}/confirm", headers=cust_headers
+    )
+    assert conf_bill.status_code == 200
+    assert conf_bill.json()["customer"]["due_amount"] == 28.0
+    assert conf_bill.json()["customer"]["pending_amount"] == 0.0
+
+    # 2. Customer submits their own bill -> included in due_amount immediately as pending_owner
     self_bill = client.post(
         "/customer-portal/bills",
         json={"items": [{"product_id": tea["id"], "quantity": 1}]},
         headers=cust_headers,
     )
     assert self_bill.status_code == 201
+    self_ref = self_bill.json()["bill_ref"]
     assert self_bill.json()["status"] == "pending_owner"
+    assert self_bill.json()["customer"]["due_amount"] == 43.0
 
-    # Owner sees it in /pending-approvals and approves it
-    pending = client.get("/pending-approvals", headers=owner_headers).json()
-    assert len(pending) == 1
+    # Owner approves grouped bill
     app_res = client.post(
-        f"/ledger/{pending[0]['id']}/approve", headers=owner_headers
+        f"/bills/{self_ref}/approve", headers=owner_headers
     )
     assert app_res.status_code == 200
-    assert app_res.json()["customer"]["due_amount"] == 58.0
+    assert app_res.json()["customer"]["due_amount"] == 43.0
+    assert app_res.json()["customer"]["pending_amount"] == 0.0
+    # Customer's most-bought product (tea: qty 2) appears first in top_product_ids
+    assert app_res.json()["customer"]["top_product_ids"][0] == tea["id"]
 
-    # Owner records payment of 20 -> remaining confirmed due 38
+    # Owner can cancel a bill (only owner) -> subtracts from due_amount
+    cancel_bill = client.post(
+        "/bills",
+        json={"customer_id": cust["id"], "items": [{"product_id": tea["id"], "quantity": 1}]},
+        headers=owner_headers,
+    ).json()
+    assert cancel_bill["customer"]["due_amount"] == 58.0
+    rej_res = client.post(
+        f"/bills/{cancel_bill['bill_ref']}/reject", headers=owner_headers
+    )
+    assert rej_res.status_code == 200
+    assert rej_res.json()["customer"]["due_amount"] == 43.0
+
+    # Owner records payment of 20 -> remaining due 23
     pay = client.post(
         "/payments",
         json={"customer_id": cust["id"], "amount": 20, "note": "নগদ জমা"},
         headers=owner_headers,
     )
     assert pay.status_code == 201
-    assert pay.json()["customer"]["due_amount"] == 38.0
+    assert pay.json()["customer"]["due_amount"] == 23.0

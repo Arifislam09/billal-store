@@ -54,7 +54,14 @@ class ProductVisual extends StatelessWidget {
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
-      child: Center(child: _buildArtwork(key)),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(11),
+        child: Image.asset(
+          'assets/products/$key.jpg',
+          fit: BoxFit.cover,
+          errorBuilder: (_, __, ___) => Center(child: _buildArtwork(key)),
+        ),
+      ),
     );
   }
 

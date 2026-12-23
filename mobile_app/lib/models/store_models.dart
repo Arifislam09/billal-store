@@ -120,6 +120,7 @@ class Customer {
   final int pendingCustomerCount;
   final String? lastActivity;
   final String welcomeMessage;
+  final List<int> topProductIds;
 
   const Customer({
     required this.id,
@@ -139,10 +140,12 @@ class Customer {
     this.pendingCustomerCount = 0,
     this.lastActivity,
     this.welcomeMessage = '',
+    this.topProductIds = const [],
   });
 
   factory Customer.fromJson(Map<String, dynamic> json) {
     final phone = (json['phone'] ?? '').toString();
+    final rawTop = json['top_product_ids'] as List? ?? const [];
     return Customer(
       id: (json['id'] as num).toInt(),
       name: (json['name'] ?? '').toString(),
@@ -164,6 +167,7 @@ class Customer {
           (json['pending_customer_count'] as num?)?.toInt() ?? 0,
       lastActivity: json['last_activity']?.toString(),
       welcomeMessage: (json['welcome_message'] ?? '').toString(),
+      topProductIds: rawTop.map((e) => (e as num).toInt()).toList(),
     );
   }
 
@@ -185,6 +189,7 @@ class Customer {
         'pending_customer_count': pendingCustomerCount,
         'last_activity': lastActivity,
         'welcome_message': welcomeMessage,
+        'top_product_ids': topProductIds,
       };
 }
 
@@ -204,6 +209,7 @@ class LedgerEntry {
   final double unitPrice;
   final double totalAmount;
   final String note;
+  final String customerNote;
   final String createdAt;
 
   const LedgerEntry({
@@ -222,6 +228,7 @@ class LedgerEntry {
     required this.unitPrice,
     required this.totalAmount,
     this.note = '',
+    this.customerNote = '',
     required this.createdAt,
   });
 
@@ -229,6 +236,7 @@ class LedgerEntry {
   bool get isApproved => status == 'approved';
   bool get isPendingCustomer => status == 'pending_customer';
   bool get isPendingOwner => status == 'pending_owner';
+  bool get isRevisionRequested => status == 'revision_requested';
   bool get isRejected => status == 'rejected';
 
   factory LedgerEntry.fromJson(Map<String, dynamic> json) {
@@ -248,6 +256,7 @@ class LedgerEntry {
       unitPrice: (json['unit_price'] as num?)?.toDouble() ?? 0,
       totalAmount: (json['total_amount'] as num?)?.toDouble() ?? 0,
       note: (json['note'] ?? '').toString(),
+      customerNote: (json['customer_note'] ?? '').toString(),
       createdAt: (json['created_at'] ?? '').toString(),
     );
   }
@@ -268,8 +277,94 @@ class LedgerEntry {
         'unit_price': unitPrice,
         'total_amount': totalAmount,
         'note': note,
+        'customer_note': customerNote,
         'created_at': createdAt,
       };
+}
+
+class BillGroup {
+  final String key;
+  final String billRef;
+  final int customerId;
+  final String customerName;
+  final String entryType;
+  final String createdAt;
+  final List<LedgerEntry> items;
+
+  BillGroup({
+    required this.key,
+    required this.billRef,
+    required this.customerId,
+    required this.customerName,
+    required this.entryType,
+    required this.createdAt,
+    required this.items,
+  });
+
+  bool get isPayment => entryType == 'payment';
+
+  double get totalAmount => items
+      .where((e) => !e.isRejected)
+      .fold<double>(0, (s, e) => s + e.totalAmount);
+
+  String get status {
+    final sts = items.map((e) => e.status).toSet();
+    if (sts.contains('revision_requested')) return 'revision_requested';
+    if (sts.contains('pending_owner')) return 'pending_owner';
+    if (sts.contains('pending_customer')) return 'pending_customer';
+    if (sts.contains('approved')) return 'approved';
+    return 'rejected';
+  }
+
+  String get customerNote {
+    for (final e in items) {
+      if (e.customerNote.isNotEmpty) return e.customerNote;
+    }
+    return '';
+  }
+}
+
+List<BillGroup> groupEntriesIntoBills(List<LedgerEntry> entries) {
+  final list = <BillGroup>[];
+  final map = <String, BillGroup>{};
+  for (final e in entries) {
+    final key = e.billRef.isNotEmpty ? e.billRef : 'SINGLE_${e.id}';
+    final existing = map[key];
+    if (existing == null) {
+      final group = BillGroup(
+        key: key,
+        billRef: e.billRef,
+        customerId: e.customerId,
+        customerName: e.customerName,
+        entryType: e.entryType,
+        createdAt: e.createdAt,
+        items: [e],
+      );
+      map[key] = group;
+      list.add(group);
+    } else {
+      existing.items.add(e);
+    }
+  }
+  return list;
+}
+
+List<Product> sortProductsForCustomer(
+  List<Product> products,
+  List<int> topProductIds,
+) {
+  if (topProductIds.isEmpty) return products;
+  final rank = <int, int>{};
+  for (var i = 0; i < topProductIds.length; i++) {
+    rank[topProductIds[i]] = i;
+  }
+  final copy = List<Product>.from(products);
+  copy.sort((a, b) {
+    final ra = rank[a.id] ?? 999999;
+    final rb = rank[b.id] ?? 999999;
+    return ra.compareTo(rb);
+  });
+  return copy;
 }
 
 class CartItem {

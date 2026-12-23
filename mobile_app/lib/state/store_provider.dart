@@ -403,17 +403,35 @@ class StoreProvider extends ChangeNotifier {
     customers = rawCustomers.map((c) {
       final entries = ledger.where((e) => e.customerId == c.id).toList();
       final totalBaki = entries
-          .where((e) => !e.isPayment && e.isApproved)
+          .where((e) => !e.isPayment && !e.isRejected)
           .fold<double>(0, (s, e) => s + e.totalAmount);
       final totalPaid = entries
           .where((e) => e.isPayment && e.isApproved)
           .fold<double>(0, (s, e) => s + e.totalAmount);
       final pendingAmount = entries
-          .where((e) => !e.isPayment && (e.isPendingCustomer || e.isPendingOwner))
+          .where(
+            (e) =>
+                !e.isPayment &&
+                (e.isPendingCustomer ||
+                    e.isPendingOwner ||
+                    e.isRevisionRequested),
+          )
           .fold<double>(0, (s, e) => s + e.totalAmount);
-      final pendingOwnerCnt = entries.where((e) => e.isPendingOwner).length;
+      final pendingOwnerCnt = entries
+          .where((e) => e.isPendingOwner || e.isRevisionRequested)
+          .length;
       final pendingCustCnt = entries.where((e) => e.isPendingCustomer).length;
       final lastActivity = entries.isNotEmpty ? entries.first.createdAt : null;
+
+      final qtyByProd = <int, double>{};
+      for (final e in entries) {
+        if (!e.isPayment && !e.isRejected && e.productId != null) {
+          qtyByProd[e.productId!] =
+              (qtyByProd[e.productId!] ?? 0) + e.quantity;
+        }
+      }
+      final topIds = qtyByProd.keys.toList()
+        ..sort((a, b) => qtyByProd[b]!.compareTo(qtyByProd[a]!));
 
       return Customer(
         id: c.id,
@@ -434,11 +452,14 @@ class StoreProvider extends ChangeNotifier {
         lastActivity: lastActivity,
         welcomeMessage:
             'আসসালামু আলাইকুম ${c.name}, ${user?.storeName ?? 'বিল্লাল স্টোর'}-এ আপনার হিসাব খোলা হয়েছে।\nনম্বর: ${c.phone}\nPIN: ${c.pinCode}',
+        topProductIds: topIds,
       );
     }).toList()
       ..sort((a, b) => b.dueAmount.compareTo(a.dueAmount));
 
-    pendingApprovals = ledger.where((e) => e.isPendingOwner).toList();
+    pendingApprovals = ledger
+        .where((e) => e.isPendingOwner || e.isRevisionRequested)
+        .toList();
 
     final todayPrefix = DateTime.now().toIso8601String().substring(0, 10);
     final todayBaki = ledger
@@ -506,6 +527,7 @@ class StoreProvider extends ChangeNotifier {
         final cust = portalCustomer!;
         final ledger = await _local.getRawLedger();
         final now = DateTime.now().toIso8601String();
+        final billRef = 'B${DateTime.now().millisecondsSinceEpoch}';
         for (final item in cart) {
           ledger.insert(
             0,
@@ -514,6 +536,7 @@ class StoreProvider extends ChangeNotifier {
               customerId: cust.id,
               customerName: cust.name,
               entryType: 'baki',
+              billRef: billRef,
               status: 'pending_owner',
               createdBy: 'customer',
               productId: item.product.id,
@@ -557,6 +580,7 @@ class StoreProvider extends ChangeNotifier {
     if (offlineMode) {
       final ledger = await _local.getRawLedger();
       final now = DateTime.now().toIso8601String();
+      final billRef = 'B${DateTime.now().millisecondsSinceEpoch}';
       for (final item in cart) {
         ledger.insert(
           0,
@@ -565,6 +589,7 @@ class StoreProvider extends ChangeNotifier {
             customerId: cust.id,
             customerName: cust.name,
             entryType: 'baki',
+            billRef: billRef,
             status: 'pending_customer',
             createdBy: 'owner',
             productId: item.product.id,
@@ -778,6 +803,127 @@ class StoreProvider extends ChangeNotifier {
     await refreshAll();
   }
 
+  Future<void> approveBill(String billRef) async {
+    if (offlineMode) {
+      final ledger = await _local.getRawLedger();
+      for (var i = 0; i < ledger.length; i++) {
+        final e = ledger[i];
+        if (e.billRef == billRef && !e.isRejected) {
+          ledger[i] = LedgerEntry(
+            id: e.id,
+            customerId: e.customerId,
+            customerName: e.customerName,
+            entryType: e.entryType,
+            billRef: e.billRef,
+            status: 'approved',
+            createdBy: e.createdBy,
+            productId: e.productId,
+            productName: e.productName,
+            category: e.category,
+            subcategory: e.subcategory,
+            quantity: e.quantity,
+            unitPrice: e.unitPrice,
+            totalAmount: e.totalAmount,
+            note: e.note,
+            customerNote: '',
+            createdAt: e.createdAt,
+          );
+        }
+      }
+      await _local.saveRawLedger(ledger);
+      await refreshAll();
+      return;
+    }
+    await _api.approveBill(billRef);
+    await refreshAll();
+  }
+
+  Future<void> rejectBill(String billRef) async {
+    if (offlineMode) {
+      final ledger = await _local.getRawLedger();
+      for (var i = 0; i < ledger.length; i++) {
+        final e = ledger[i];
+        if (e.billRef == billRef) {
+          ledger[i] = LedgerEntry(
+            id: e.id,
+            customerId: e.customerId,
+            customerName: e.customerName,
+            entryType: e.entryType,
+            billRef: e.billRef,
+            status: 'rejected',
+            createdBy: e.createdBy,
+            productId: e.productId,
+            productName: e.productName,
+            category: e.category,
+            subcategory: e.subcategory,
+            quantity: e.quantity,
+            unitPrice: e.unitPrice,
+            totalAmount: e.totalAmount,
+            note: e.note,
+            customerNote: e.customerNote,
+            createdAt: e.createdAt,
+          );
+        }
+      }
+      await _local.saveRawLedger(ledger);
+      await refreshAll();
+      return;
+    }
+    await _api.rejectBill(billRef);
+    await refreshAll();
+  }
+
+  Future<void> editLedgerEntry({
+    required int entryId,
+    required String productName,
+    required double quantity,
+    required double unitPrice,
+  }) async {
+    if (offlineMode) {
+      final ledger = await _local.getRawLedger();
+      final idx = ledger.indexWhere((e) => e.id == entryId);
+      if (idx != -1) {
+        final e = ledger[idx];
+        final ref = e.billRef;
+        for (var i = 0; i < ledger.length; i++) {
+          final cur = ledger[i];
+          if (cur.id == entryId || (ref.isNotEmpty && cur.billRef == ref && !cur.isRejected)) {
+            final isTarget = cur.id == entryId;
+            ledger[i] = LedgerEntry(
+              id: cur.id,
+              customerId: cur.customerId,
+              customerName: cur.customerName,
+              entryType: cur.entryType,
+              billRef: cur.billRef,
+              status: 'pending_customer',
+              createdBy: cur.createdBy,
+              productId: cur.productId,
+              productName: isTarget ? productName.trim() : cur.productName,
+              category: cur.category,
+              subcategory: cur.subcategory,
+              quantity: isTarget ? quantity : cur.quantity,
+              unitPrice: isTarget ? unitPrice : cur.unitPrice,
+              totalAmount: isTarget ? (quantity * unitPrice) : cur.totalAmount,
+              note: cur.note,
+              customerNote: '',
+              createdAt: cur.createdAt,
+            );
+          }
+        }
+        await _local.saveRawLedger(ledger);
+      }
+      await refreshAll();
+      return;
+    }
+    await _api.editLedgerEntry(
+      entryId: entryId,
+      productName: productName,
+      quantity: quantity,
+      unitPrice: unitPrice,
+    );
+    await refreshAll();
+  }
+
   Future<void> customerConfirmEntry(int entryId) async {
     if (offlineMode) {
       await approveEntry(entryId);
@@ -788,13 +934,58 @@ class StoreProvider extends ChangeNotifier {
     await refreshCustomerPortal();
   }
 
-  Future<void> customerRejectEntry(int entryId) async {
+  Future<void> customerConfirmBill(String billRef) async {
     if (offlineMode) {
-      await rejectEntry(entryId);
+      await approveBill(billRef);
       await refreshCustomerPortal();
       return;
     }
-    await _api.customerRejectEntry(entryId);
+    await _api.customerConfirmBill(billRef);
+    await refreshCustomerPortal();
+  }
+
+  Future<void> customerRequestBillEdit({
+    String? billRef,
+    int? entryId,
+    required String note,
+  }) async {
+    if (offlineMode) {
+      final ledger = await _local.getRawLedger();
+      for (var i = 0; i < ledger.length; i++) {
+        final e = ledger[i];
+        final match = (billRef != null && billRef.isNotEmpty && e.billRef == billRef) ||
+            (entryId != null && e.id == entryId);
+        if (match && e.isPendingCustomer) {
+          ledger[i] = LedgerEntry(
+            id: e.id,
+            customerId: e.customerId,
+            customerName: e.customerName,
+            entryType: e.entryType,
+            billRef: e.billRef,
+            status: 'revision_requested',
+            createdBy: e.createdBy,
+            productId: e.productId,
+            productName: e.productName,
+            category: e.category,
+            subcategory: e.subcategory,
+            quantity: e.quantity,
+            unitPrice: e.unitPrice,
+            totalAmount: e.totalAmount,
+            note: e.note,
+            customerNote: note.trim(),
+            createdAt: e.createdAt,
+          );
+        }
+      }
+      await _local.saveRawLedger(ledger);
+      await refreshCustomerPortal();
+      return;
+    }
+    if (billRef != null && billRef.isNotEmpty) {
+      await _api.customerRequestBillEdit(billRef, note);
+    } else if (entryId != null) {
+      await _api.customerRequestEntryEdit(entryId, note);
+    }
     await refreshCustomerPortal();
   }
 

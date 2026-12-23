@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/store_models.dart';
 import '../state/store_provider.dart';
+import '../widgets/bill_card.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -104,13 +105,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final provider = context.watch<StoreProvider>();
     final summary = provider.summary;
+    final pendingBills = groupEntriesIntoBills(provider.pendingApprovals);
 
     return Scaffold(
       appBar: AppBar(title: const Text('অনুমোদন, হিসাব ও সেটিংস')),
       body: ListView(
         padding: const EdgeInsets.all(14),
         children: [
-          // Customer Pending Approvals Card
+          // Grouped Pending Approvals & Edit Requests Card
           Card(
             color: Colors.amber.shade50,
             shape: RoundedRectangleBorder(
@@ -126,52 +128,42 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       const Text(
-                        'কাস্টমারের পেন্ডিং বিল (অনুমোদন দিন)',
+                        'অনুমোদন ও সংশোধন অনুরোধ',
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
                         ),
                       ),
-                      Chip(
-                        label: Text('${provider.pendingApprovals.length} টি'),
-                      ),
+                      Chip(label: Text('${pendingBills.length} টি')),
                     ],
                   ),
-                  if (provider.pendingApprovals.isEmpty)
+                  if (pendingBills.isEmpty)
                     const Text(
-                      'কাস্টমারের পাঠানো কোনো পেন্ডিং বিল নেই।',
+                      'কোনো পেন্ডিং বা সংশোধন অনুরোধ নেই।',
                       style: TextStyle(fontSize: 13, color: Colors.black54),
                     )
                   else
-                    ...provider.pendingApprovals.map(
-                      (e) => Card(
-                        margin: const EdgeInsets.only(top: 8),
-                        child: ListTile(
-                          title: Text(
-                            '${e.customerName} — ${e.productName} × ${e.quantity}',
-                            style: const TextStyle(fontWeight: FontWeight.bold),
-                          ),
-                          subtitle: Text(formatTaka(e.totalAmount)),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.check_circle,
-                                  color: Colors.green,
-                                ),
-                                onPressed: () => provider.approveEntry(e.id),
-                              ),
-                              IconButton(
-                                icon: const Icon(
-                                  Icons.cancel,
-                                  color: Colors.red,
-                                ),
-                                onPressed: () => provider.rejectEntry(e.id),
-                              ),
-                            ],
-                          ),
-                        ),
+                    ...pendingBills.map(
+                      (b) => BillGroupCard(
+                        bill: b,
+                        isOwnerView: true,
+                        showCustomerName: true,
+                        onOwnerEditItem: (item) =>
+                            showEditLedgerEntryDialog(context, item),
+                        onOwnerApprove: () {
+                          if (b.billRef.isNotEmpty) {
+                            provider.approveBill(b.billRef);
+                          } else {
+                            provider.approveEntry(b.items.first.id);
+                          }
+                        },
+                        onOwnerReject: () {
+                          if (b.billRef.isNotEmpty) {
+                            provider.rejectBill(b.billRef);
+                          } else {
+                            provider.rejectEntry(b.items.first.id);
+                          }
+                        },
                       ),
                     ),
                 ],
@@ -184,7 +176,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             children: [
               Expanded(
                 child: _StatCard(
-                  title: 'নিশ্চিত পাওনা',
+                  title: 'মোট পাওনা (পেন্ডিং সহ)',
                   value: formatTaka(summary?.totalDue ?? 0),
                   color: Colors.red.shade700,
                 ),
@@ -192,7 +184,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
               const SizedBox(width: 10),
               Expanded(
                 child: _StatCard(
-                  title: 'পেন্ডিং বাকি',
+                  title: 'এর মধ্যে পেন্ডিং',
                   value: formatTaka(summary?.pendingTotal ?? 0),
                   color: Colors.orange.shade800,
                 ),
@@ -221,7 +213,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ),
           const SizedBox(height: 14),
 
-          // Theme Color Picker Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(14),

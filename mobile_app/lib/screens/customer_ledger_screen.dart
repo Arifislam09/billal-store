@@ -5,6 +5,7 @@ import '../models/store_models.dart';
 import '../services/reminder_launcher.dart';
 import '../state/store_provider.dart';
 import '../widgets/add_customer_dialog.dart';
+import '../widgets/bill_card.dart';
 
 class CustomerLedgerScreen extends StatefulWidget {
   final int customerId;
@@ -60,7 +61,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text('নিশ্চিত বাকি: ${formatTaka(customer.dueAmount)}'),
+            Text('মোট বাকি: ${formatTaka(customer.dueAmount)}'),
             const SizedBox(height: 12),
             TextField(
               controller: amountCtrl,
@@ -114,27 +115,6 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     }
   }
 
-  String _formatDate(String iso) {
-    final dt = DateTime.tryParse(iso)?.toLocal();
-    if (dt == null) return iso;
-    final h = dt.hour.toString().padLeft(2, '0');
-    final m = dt.minute.toString().padLeft(2, '0');
-    return '${dt.day}/${dt.month}/${dt.year} • $h:$m';
-  }
-
-  String _statusLabel(LedgerEntry e) {
-    if (e.isApproved) return 'নিশ্চিত';
-    if (e.isPendingOwner) return 'পেন্ডিং (আপনার অনুমোদন বাকি)';
-    if (e.isPendingCustomer) return 'পেন্ডিং (কাস্টমার OK বাকি)';
-    return 'বাতিল';
-  }
-
-  Color _statusColor(LedgerEntry e) {
-    if (e.isApproved) return Colors.green.shade700;
-    if (e.isRejected) return Colors.red.shade700;
-    return Colors.orange.shade800;
-  }
-
   @override
   Widget build(BuildContext context) {
     final provider = context.watch<StoreProvider>();
@@ -148,6 +128,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
     }
     final customer = customerMatch.first;
     final storeName = provider.user?.storeName ?? 'বিল্লাল স্টোর';
+    final bills = groupEntriesIntoBills(_entries);
 
     return Scaffold(
       appBar: AppBar(
@@ -187,7 +168,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'নিশ্চিত বাকি: ${formatTaka(customer.dueAmount)}',
+                  'মোট বাকি: ${formatTaka(customer.dueAmount)}',
                   style: const TextStyle(
                     color: Colors.white,
                     fontSize: 23,
@@ -199,7 +180,7 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'পেন্ডিং: ${formatTaka(customer.pendingAmount)}',
+                      'এর মধ্যে পেন্ডিং: ${formatTaka(customer.pendingAmount)}',
                       style: const TextStyle(
                         color: Colors.amberAccent,
                         fontWeight: FontWeight.bold,
@@ -261,105 +242,39 @@ class _CustomerLedgerScreenState extends State<CustomerLedgerScreen> {
           Expanded(
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
-                : _entries.isEmpty
+                : bills.isEmpty
                     ? const Center(
                         child: Text('এখনও কোনো বাকি বা জমার হিসাব নেই'),
                       )
-                    : ListView.separated(
+                    : ListView.builder(
                         padding: const EdgeInsets.all(12),
-                        itemCount: _entries.length,
-                        separatorBuilder: (_, __) => const SizedBox(height: 6),
+                        itemCount: bills.length,
                         itemBuilder: (_, i) {
-                          final e = _entries[i];
-                          final qtyStr = e.quantity == e.quantity.roundToDouble()
-                              ? e.quantity.toInt().toString()
-                              : e.quantity.toString();
-                          return Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              e.isPayment
-                                                  ? 'টাকা জমা'
-                                                  : '${e.productName} × $qtyStr',
-                                              style: const TextStyle(
-                                                fontWeight: FontWeight.bold,
-                                              ),
-                                            ),
-                                            Text(
-                                              _formatDate(e.createdAt),
-                                              style: const TextStyle(
-                                                fontSize: 11.5,
-                                                color: Colors.black54,
-                                              ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      Column(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.end,
-                                        children: [
-                                          Text(
-                                            '${e.isPayment ? '-' : '+'}${formatTaka(e.totalAmount)}',
-                                            style: TextStyle(
-                                              fontWeight: FontWeight.bold,
-                                              fontSize: 15,
-                                              color: e.isPayment
-                                                  ? Colors.green.shade700
-                                                  : Colors.red.shade700,
-                                            ),
-                                          ),
-                                          Text(
-                                            _statusLabel(e),
-                                            style: TextStyle(
-                                              fontSize: 11,
-                                              fontWeight: FontWeight.bold,
-                                              color: _statusColor(e),
-                                            ),
-                                          ),
-                                        ],
-                                      ),
-                                    ],
-                                  ),
-                                  if (!e.isApproved && !e.isRejected) ...[
-                                    const SizedBox(height: 6),
-                                    Row(
-                                      children: [
-                                        FilledButton.tonal(
-                                          onPressed: () async {
-                                            await provider.approveEntry(e.id);
-                                            await _loadLedger();
-                                          },
-                                          child: const Text('✓ Approve করুন'),
-                                        ),
-                                        const SizedBox(width: 8),
-                                        TextButton(
-                                          onPressed: () async {
-                                            await provider
-                                                .deleteLedgerEntry(e.id);
-                                            await _loadLedger();
-                                          },
-                                          child: const Text(
-                                            'মুছুন',
-                                            style: TextStyle(color: Colors.red),
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
+                          final b = bills[i];
+                          return BillGroupCard(
+                            bill: b,
+                            isOwnerView: true,
+                            onOwnerEditItem: (item) async {
+                              final ok =
+                                  await showEditLedgerEntryDialog(context, item);
+                              if (ok) await _loadLedger();
+                            },
+                            onOwnerApprove: () async {
+                              if (b.billRef.isNotEmpty) {
+                                await provider.approveBill(b.billRef);
+                              } else {
+                                await provider.approveEntry(b.items.first.id);
+                              }
+                              await _loadLedger();
+                            },
+                            onOwnerReject: () async {
+                              if (b.billRef.isNotEmpty) {
+                                await provider.rejectBill(b.billRef);
+                              } else {
+                                await provider.deleteLedgerEntry(b.items.first.id);
+                              }
+                              await _loadLedger();
+                            },
                           );
                         },
                       ),

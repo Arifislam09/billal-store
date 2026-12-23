@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../models/store_models.dart';
 import '../state/store_provider.dart';
+import '../widgets/bill_card.dart';
 import '../widgets/cart_dock.dart';
 import '../widgets/product_visual.dart';
 import '../widgets/qty_popup_dialog.dart';
@@ -19,17 +20,58 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
   String _selectedCat = 'সব';
   String _search = '';
 
-  String _statusText(LedgerEntry e) {
-    if (e.isApproved) return 'নিশ্চিত';
-    if (e.isPendingOwner) return 'পেন্ডিং (বিল্লালের অনুমোদন বাকি)';
-    if (e.isPendingCustomer) return 'পেন্ডিং (আপনার OK বাকি)';
-    return 'বাতিল';
-  }
-
-  Color _statusColor(LedgerEntry e) {
-    if (e.isApproved) return Colors.green.shade700;
-    if (e.isRejected) return Colors.red.shade700;
-    return Colors.orange.shade800;
+  Future<void> _showRequestEditDialog(
+    StoreProvider provider,
+    BillGroup bill,
+  ) async {
+    final noteCtrl = TextEditingController();
+    final send = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('দোকানদারকে সংশোধনের অনুরোধ'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text(
+              'কী ভুল হয়েছে লিখুন — দোকানদার দেখে বিলটি এডিট করে দেবে:',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: noteCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: 'যেমন: দুধ চা ২ কাপ না ১ কাপ হবে',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('বাতিল'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('অনুরোধ পাঠান'),
+          ),
+        ],
+      ),
+    );
+    if (send == true) {
+      await provider.customerRequestBillEdit(
+        billRef: bill.billRef.isNotEmpty ? bill.billRef : null,
+        entryId: bill.billRef.isEmpty ? bill.items.first.id : null,
+        note: noteCtrl.text,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('সংশোধনের অনুরোধ দোকানদারের কাছে পাঠানো হয়েছে'),
+        ),
+      );
+    }
   }
 
   @override
@@ -42,10 +84,12 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
 
-    final needsOk =
-        provider.portalEntries.where((e) => e.isPendingCustomer).toList();
+    final allBills = groupEntriesIntoBills(provider.portalEntries);
+    final needsOkBills =
+        allBills.where((b) => b.status == 'pending_customer').toList();
+
     final categories = provider.categories;
-    final shopProducts = provider.products.where((p) {
+    final filteredProducts = provider.products.where((p) {
       if (_selectedCat != 'সব' && p.category != _selectedCat) return false;
       if (_search.isNotEmpty &&
           !p.name.toLowerCase().contains(_search.toLowerCase())) {
@@ -53,6 +97,9 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       }
       return true;
     }).toList();
+    final topIds = customer.topProductIds;
+    final shopProducts = sortProductsForCustomer(filteredProducts, topIds);
+    final topSet = topIds.take(4).toSet();
 
     return Scaffold(
       appBar: AppBar(
@@ -70,8 +117,8 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
         destinations: [
           NavigationDestination(
             icon: Badge(
-              isLabelVisible: needsOk.isNotEmpty,
-              label: Text('${needsOk.length}'),
+              isLabelVisible: needsOkBills.isNotEmpty,
+              label: Text('${needsOkBills.length}'),
               child: const Icon(Icons.receipt_long),
             ),
             label: 'আমার হিসাব',
@@ -89,7 +136,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
       body: IndexedStack(
         index: _tab,
         children: [
-          // Tab 0: Customer Ledger & Confirmations
+          // Tab 0: Customer Ledger (Grouped Bills)
           ListView(
             padding: const EdgeInsets.all(12),
             children: [
@@ -110,7 +157,7 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      'নিশ্চিত বাকি: ${formatTaka(customer.dueAmount)}',
+                      'মোট বাকি: ${formatTaka(customer.dueAmount)}',
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 23,
@@ -119,125 +166,64 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      'পেন্ডিং: ${formatTaka(customer.pendingAmount)} • মোট জমা: ${formatTaka(customer.totalPaid)}',
+                      'এর মধ্যে পেন্ডিং: ${formatTaka(customer.pendingAmount)} • মোট জমা: ${formatTaka(customer.totalPaid)}',
                       style: const TextStyle(color: Colors.white),
                     ),
                   ],
                 ),
               ),
-              if (needsOk.isNotEmpty) ...[
+              if (needsOkBills.isNotEmpty) ...[
                 const SizedBox(height: 12),
-                Card(
-                  color: Colors.amber.shade50,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: BorderSide(color: Colors.amber.shade400),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const Text(
-                          'দোকানদারের পাঠানো বিল (চেক করে OK দিন)',
-                          style: TextStyle(fontWeight: FontWeight.bold),
-                        ),
-                        const SizedBox(height: 8),
-                        ...needsOk.map(
-                          (e) => Card(
-                            child: Padding(
-                              padding: const EdgeInsets.all(10),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    mainAxisAlignment:
-                                        MainAxisAlignment.spaceBetween,
-                                    children: [
-                                      Text(
-                                        '${e.productName} × ${e.quantity}',
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                        ),
-                                      ),
-                                      Text(
-                                        formatTaka(e.totalAmount),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.bold,
-                                          color: Colors.red,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 8),
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: FilledButton(
-                                          onPressed: () => provider
-                                              .customerConfirmEntry(e.id),
-                                          style: FilledButton.styleFrom(
-                                            backgroundColor: Colors.green,
-                                          ),
-                                          child: const Text('✓ OK (ঠিক আছে)'),
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      OutlinedButton(
-                                        onPressed: () => provider
-                                            .customerRejectEntry(e.id),
-                                        child: const Text(
-                                          'ভুল আছে',
-                                          style: TextStyle(color: Colors.red),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                const Text(
+                  'দোকানদারের পাঠানো বিল (চেক করে নিশ্চিত করুন)',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
+                ),
+                const SizedBox(height: 6),
+                ...needsOkBills.map(
+                  (b) => BillGroupCard(
+                    bill: b,
+                    isOwnerView: false,
+                    onCustomerConfirm: () {
+                      if (b.billRef.isNotEmpty) {
+                        provider.customerConfirmBill(b.billRef);
+                      } else {
+                        provider.customerConfirmEntry(b.items.first.id);
+                      }
+                    },
+                    onCustomerRequestEdit: () =>
+                        _showRequestEditDialog(provider, b),
                   ),
                 ),
               ],
               const SizedBox(height: 12),
               const Text(
-                'আপনার সম্পূর্ণ হিসাব',
+                'আপনার সম্পূর্ণ হিসাব (বিল অনুযায়ী)',
                 style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
               ),
               const SizedBox(height: 6),
-              ...provider.portalEntries.map(
-                (e) => Card(
-                  child: ListTile(
-                    title: Text(
-                      e.isPayment
-                          ? 'টাকা জমা'
-                          : '${e.productName} × ${e.quantity}',
-                      style: const TextStyle(fontWeight: FontWeight.bold),
-                    ),
-                    subtitle: Text(
-                      _statusText(e),
-                      style: TextStyle(
-                        color: _statusColor(e),
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    trailing: Text(
-                      '${e.isPayment ? '-' : '+'}${formatTaka(e.totalAmount)}',
-                      style: TextStyle(
-                        fontWeight: FontWeight.bold,
-                        fontSize: 15,
-                        color: e.isPayment
-                            ? Colors.green.shade700
-                            : Colors.red.shade700,
-                      ),
-                    ),
+              if (allBills.isEmpty)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(24),
+                    child: Text('এখনও কোনো হিসাব নেই'),
+                  ),
+                )
+              else
+                ...allBills.map(
+                  (b) => BillGroupCard(
+                    bill: b,
+                    isOwnerView: false,
+                    onCustomerConfirm: () {
+                      if (b.billRef.isNotEmpty) {
+                        provider.customerConfirmBill(b.billRef);
+                      } else {
+                        provider.customerConfirmEntry(b.items.first.id);
+                      }
+                    },
+                    onCustomerRequestEdit: () =>
+                        _showRequestEditDialog(provider, b),
                   ),
                 ),
-              ),
             ],
           ),
 
@@ -287,8 +273,9 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   itemCount: shopProducts.length,
                   itemBuilder: (_, i) {
                     final p = shopProducts[i];
+                    final isFav = topSet.contains(p.id);
                     return Material(
-                      color: Colors.white,
+                      color: isFav ? const Color(0xFFFFFDF7) : Colors.white,
                       borderRadius: BorderRadius.circular(16),
                       elevation: 1.5,
                       child: InkWell(
@@ -303,19 +290,30 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                             provider.addToCart(p, qty);
                           }
                         },
-                        child: Padding(
+                        child: Container(
                           padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(
+                              color: isFav
+                                  ? Colors.amber.shade400
+                                  : Colors.grey.shade200,
+                            ),
+                          ),
                           child: Column(
                             mainAxisAlignment: MainAxisAlignment.spaceBetween,
                             children: [
                               Text(
-                                p.subcategory,
-                                style: const TextStyle(
+                                isFav ? '★ বেশি নেন' : p.subcategory,
+                                style: TextStyle(
                                   fontSize: 10,
-                                  color: Colors.black54,
+                                  fontWeight: FontWeight.bold,
+                                  color: isFav
+                                      ? Colors.amber.shade900
+                                      : Colors.black54,
                                 ),
                               ),
-                              ProductVisual(product: p, size: 54),
+                              ProductVisual(product: p, size: 60),
                               Text(
                                 p.name,
                                 maxLines: 1,

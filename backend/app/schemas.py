@@ -142,6 +142,7 @@ class CustomerOut(BaseModel):
     pending_customer_count: int = 0
     last_activity: Optional[str] = None
     welcome_message: str = ""
+    top_product_ids: list[int] = Field(default_factory=list)
 
 
 class BakiCreateIn(BaseModel):
@@ -170,6 +171,18 @@ class BillSubmitIn(BaseModel):
     note: str = Field("", max_length=200)
 
 
+class LedgerEntryUpdateIn(BaseModel):
+    product_name: Optional[str] = Field(None, min_length=1, max_length=120)
+    quantity: Optional[float] = Field(None, gt=0)
+    unit_price: Optional[float] = Field(None, ge=0)
+    note: Optional[str] = Field(None, max_length=200)
+    status: Optional[Literal["pending_customer", "approved"]] = None
+
+
+class RequestEditIn(BaseModel):
+    note: str = Field("", max_length=250)
+
+
 class PaymentCreateIn(BaseModel):
     customer_id: int
     amount: float = Field(..., gt=0)
@@ -192,6 +205,7 @@ class LedgerEntryOut(BaseModel):
     unit_price: float
     total_amount: float
     note: str
+    customer_note: str = ""
     created_at: str
 
 

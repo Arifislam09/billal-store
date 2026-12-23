@@ -171,6 +171,9 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
     }).toList();
 
     final selected = provider.selectedCustomer;
+    final topIds = selected?.topProductIds ?? const <int>[];
+    final sortedProducts = sortProductsForCustomer(visibleProducts, topIds);
+    final topSet = topIds.take(4).toSet();
 
     return Scaffold(
       appBar: AppBar(
@@ -503,11 +506,12 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
                     ),
-                    itemCount: visibleProducts.length,
+                    itemCount: sortedProducts.length,
                     itemBuilder: (_, i) {
-                      final p = visibleProducts[i];
+                      final p = sortedProducts[i];
+                      final isFav = topSet.contains(p.id);
                       return Material(
-                        color: Colors.white,
+                        color: isFav ? const Color(0xFFFFFDF7) : Colors.white,
                         elevation: 1.5,
                         borderRadius: BorderRadius.circular(16),
                         child: InkWell(
@@ -517,7 +521,11 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(16),
-                              border: Border.all(color: Colors.grey.shade200),
+                              border: Border.all(
+                                color: isFav
+                                    ? Colors.amber.shade400
+                                    : Colors.grey.shade200,
+                              ),
                             ),
                             child: Column(
                               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -532,14 +540,19 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                                         vertical: 2,
                                       ),
                                       decoration: BoxDecoration(
-                                        color: Colors.grey.shade100,
+                                        color: isFav
+                                            ? Colors.amber.shade100
+                                            : Colors.grey.shade100,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: Text(
-                                        p.subcategory,
-                                        style: const TextStyle(
+                                        isFav ? '★ বেশি নেয়' : p.subcategory,
+                                        style: TextStyle(
                                           fontSize: 10,
-                                          fontWeight: FontWeight.w600,
+                                          fontWeight: FontWeight.w700,
+                                          color: isFav
+                                              ? Colors.amber.shade900
+                                              : Colors.black87,
                                         ),
                                       ),
                                     ),
@@ -552,7 +565,7 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                                     ),
                                   ],
                                 ),
-                                ProductVisual(product: p, size: 54),
+                                ProductVisual(product: p, size: 62),
                                 Text(
                                   p.name,
                                   maxLines: 1,
