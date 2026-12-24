@@ -6,11 +6,13 @@ import '../models/store_models.dart';
 class ProductVisual extends StatelessWidget {
   final Product product;
   final double size;
+  final bool fullBleed;
 
   const ProductVisual({
     super.key,
     required this.product,
     this.size = 52,
+    this.fullBleed = false,
   });
 
   String _resolveKey() {
@@ -46,6 +48,20 @@ class ProductVisual extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = _resolveKey();
+    final img = Image.asset(
+      'assets/products/$key.jpg',
+      fit: BoxFit.cover,
+      alignment: const Alignment(0, -0.35),
+      width: double.infinity,
+      height: double.infinity,
+      errorBuilder: (_, __, ___) => Center(child: _buildArtwork(key)),
+    );
+    if (fullBleed) {
+      return Container(
+        color: const Color(0xFFF8FAFC),
+        child: img,
+      );
+    }
     return Container(
       width: size,
       height: size,
@@ -56,11 +72,7 @@ class ProductVisual extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(11),
-        child: Image.asset(
-          'assets/products/$key.jpg',
-          fit: BoxFit.cover,
-          errorBuilder: (_, __, ___) => Center(child: _buildArtwork(key)),
-        ),
+        child: img,
       ),
     );
   }
@@ -430,4 +442,170 @@ class _PanLeafPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _PanLeafPainter old) => old.dotColor != dotColor;
+}
+
+/// Full-bleed branding-first product card where the photo fills the card and
+/// compact labels sit cleanly along the top/bottom edges.
+class ProductGridCard extends StatelessWidget {
+  final Product product;
+  final bool isFav;
+  final String favLabel;
+  final Color primaryColor;
+  final VoidCallback onTap;
+
+  const ProductGridCard({
+    super.key,
+    required this.product,
+    required this.isFav,
+    required this.primaryColor,
+    required this.onTap,
+    this.favLabel = '★ বেশি নেয়',
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: const Color(0xFF0F172A),
+      elevation: isFav ? 3 : 1.5,
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: isFav ? Colors.amber.shade400 : Colors.grey.shade300,
+              width: isFav ? 2.2 : 1.2,
+            ),
+          ),
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Stack(
+              fit: StackFit.expand,
+              children: [
+                ProductVisual(product: product, fullBleed: true),
+                // Top corner pills (subcategory / fav & unit)
+                Positioned(
+                  top: 6,
+                  left: 6,
+                  right: 6,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Flexible(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: isFav
+                                ? const Color(0xF5FEF3C7)
+                                : const Color(0xA60F172A),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            isFav ? favLabel : product.subcategory,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.bold,
+                              color: isFav
+                                  ? const Color(0xFF92400E)
+                                  : Colors.white,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: const Color(0xA60F172A),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          product.unit,
+                          style: const TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.bold,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                // Bottom edge overlay bar (Product Name + Price)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(8, 22, 8, 7),
+                    decoration: const BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Color(0x000F172A),
+                          Color(0xB30F172A),
+                          Color(0xEB0F172A),
+                        ],
+                      ),
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Text(
+                            product.name,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12.5,
+                              height: 1.15,
+                              shadows: [
+                                Shadow(color: Colors.black87, blurRadius: 4),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 2.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0xF5FFFFFF),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Text(
+                            formatTaka(product.price),
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 12,
+                              color: primaryColor,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
 }

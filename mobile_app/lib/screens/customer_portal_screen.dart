@@ -391,74 +391,28 @@ class _CustomerPortalScreenState extends State<CustomerPortalScreen> {
                   padding: const EdgeInsets.all(12),
                   gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
                     crossAxisCount: 2,
-                    childAspectRatio: 1.05,
+                    childAspectRatio: 0.94,
                     crossAxisSpacing: 10,
                     mainAxisSpacing: 10,
                   ),
                   itemCount: shopProducts.length,
                   itemBuilder: (_, i) {
                     final p = shopProducts[i];
-                    final isFav = topSet.contains(p.id);
-                    return Material(
-                      color: isFav ? const Color(0xFFFFFDF7) : Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      elevation: 1.5,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(16),
-                        onTap: () async {
-                          final qty = await showProductQtyPopup(
-                            context,
-                            product: p,
-                            themeChoice: themeChoice,
-                          );
-                          if (qty != null && qty > 0) {
-                            provider.addToCart(p, qty);
-                          }
-                        },
-                        child: Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(
-                              color: isFav
-                                  ? Colors.amber.shade400
-                                  : Colors.grey.shade200,
-                            ),
-                          ),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              Text(
-                                isFav ? '★ বেশি নেন' : p.subcategory,
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.bold,
-                                  color: isFav
-                                      ? Colors.amber.shade900
-                                      : Colors.black54,
-                                ),
-                              ),
-                              ProductVisual(product: p, size: 60),
-                              Text(
-                                p.name,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 13.5,
-                                ),
-                              ),
-                              Text(
-                                '${formatTaka(p.price)} / ${p.unit}',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  color: themeChoice.primary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
+                    return ProductGridCard(
+                      product: p,
+                      isFav: topSet.contains(p.id),
+                      favLabel: '★ বেশি নেন',
+                      primaryColor: themeChoice.primary,
+                      onTap: () async {
+                        final qty = await showProductQtyPopup(
+                          context,
+                          product: p,
+                          themeChoice: themeChoice,
+                        );
+                        if (qty != null && qty > 0) {
+                          provider.addToCart(p, qty);
+                        }
+                      },
                     );
                   },
                 ),

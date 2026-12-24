@@ -502,103 +502,19 @@ class _QuickBakiScreenState extends State<QuickBakiScreen> {
                     gridDelegate:
                         const SliverGridDelegateWithFixedCrossAxisCount(
                       crossAxisCount: 2,
-                      childAspectRatio: 1.05,
+                      childAspectRatio: 0.94,
                       crossAxisSpacing: 10,
                       mainAxisSpacing: 10,
                     ),
                     itemCount: sortedProducts.length,
                     itemBuilder: (_, i) {
                       final p = sortedProducts[i];
-                      final isFav = topSet.contains(p.id);
-                      return Material(
-                        color: isFav ? const Color(0xFFFFFDF7) : Colors.white,
-                        elevation: 1.5,
-                        borderRadius: BorderRadius.circular(16),
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(16),
-                          onTap: () => _tapProduct(provider, p),
-                          child: Container(
-                            padding: const EdgeInsets.all(10),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(16),
-                              border: Border.all(
-                                color: isFav
-                                    ? Colors.amber.shade400
-                                    : Colors.grey.shade200,
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                              children: [
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isFav
-                                            ? Colors.amber.shade100
-                                            : Colors.grey.shade100,
-                                        borderRadius: BorderRadius.circular(6),
-                                      ),
-                                      child: Text(
-                                        isFav ? '★ বেশি নেয়' : p.subcategory,
-                                        style: TextStyle(
-                                          fontSize: 10,
-                                          fontWeight: FontWeight.w700,
-                                          color: isFav
-                                              ? Colors.amber.shade900
-                                              : Colors.black87,
-                                        ),
-                                      ),
-                                    ),
-                                    Text(
-                                      p.unit,
-                                      style: const TextStyle(
-                                        fontSize: 10.5,
-                                        color: Colors.black54,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                ProductVisual(product: p, size: 62),
-                                Text(
-                                  p.name,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    fontWeight: FontWeight.bold,
-                                    fontSize: 13.5,
-                                  ),
-                                ),
-                                Row(
-                                  mainAxisAlignment:
-                                      MainAxisAlignment.spaceBetween,
-                                  children: [
-                                    Text(
-                                      formatTaka(p.price),
-                                      style: TextStyle(
-                                        fontWeight: FontWeight.bold,
-                                        fontSize: 14,
-                                        color: themeChoice.primary,
-                                      ),
-                                    ),
-                                    Icon(
-                                      Icons.add_circle,
-                                      size: 20,
-                                      color: themeChoice.primary,
-                                    ),
-                                  ],
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
+                      return ProductGridCard(
+                        product: p,
+                        isFav: topSet.contains(p.id),
+                        favLabel: '★ বেশি নেয়',
+                        primaryColor: themeChoice.primary,
+                        onTap: () => _tapProduct(provider, p),
                       );
                     },
                   ),
