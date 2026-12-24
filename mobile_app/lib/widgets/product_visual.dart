@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 
 import '../models/store_models.dart';
+import '../state/store_provider.dart';
 
 /// Draws recognizable, colorful visual artwork for every product in Billal Store.
 class ProductVisual extends StatelessWidget {
@@ -48,18 +50,62 @@ class ProductVisual extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final key = _resolveKey();
-    final img = Image.asset(
-      'assets/products/$key.jpg',
-      fit: BoxFit.cover,
-      alignment: const Alignment(0, -0.35),
-      width: double.infinity,
-      height: double.infinity,
-      errorBuilder: (_, __, ___) => Center(child: _buildArtwork(key)),
-    );
+    String serverBase = '';
+    try {
+      serverBase = Provider.of<StoreProvider>(context, listen: false)
+          .serverUrl
+          .replaceAll(RegExp(r'/+$'), '');
+    } catch (_) {
+      serverBase = '';
+    }
+
+    final customUrl = product.imageUrl.trim();
+    Widget imageWidget;
+    if (customUrl.isNotEmpty) {
+      imageWidget = Image.network(
+        customUrl,
+        fit: BoxFit.cover,
+        alignment: const Alignment(0, -0.35),
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => Center(child: _buildArtwork(key)),
+      );
+    } else if (key.startsWith('custom_') && serverBase.isNotEmpty) {
+      imageWidget = Image.network(
+        '$serverBase/product-images/$key.jpg',
+        fit: BoxFit.cover,
+        alignment: const Alignment(0, -0.35),
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) => Center(child: _buildArtwork(key)),
+      );
+    } else {
+      imageWidget = Image.asset(
+        'assets/products/$key.jpg',
+        fit: BoxFit.cover,
+        alignment: const Alignment(0, -0.35),
+        width: double.infinity,
+        height: double.infinity,
+        errorBuilder: (_, __, ___) {
+          if (serverBase.isNotEmpty) {
+            return Image.network(
+              '$serverBase/product-images/$key.jpg',
+              fit: BoxFit.cover,
+              alignment: const Alignment(0, -0.35),
+              width: double.infinity,
+              height: double.infinity,
+              errorBuilder: (_, __, ___) => Center(child: _buildArtwork(key)),
+            );
+          }
+          return Center(child: _buildArtwork(key));
+        },
+      );
+    }
+
     if (fullBleed) {
       return Container(
         color: const Color(0xFFF8FAFC),
-        child: img,
+        child: imageWidget,
       );
     }
     return Container(
@@ -72,7 +118,7 @@ class ProductVisual extends StatelessWidget {
       ),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(11),
-        child: img,
+        child: imageWidget,
       ),
     );
   }

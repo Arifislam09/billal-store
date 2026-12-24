@@ -76,6 +76,7 @@ class ProductIn(BaseModel):
     price: float = Field(..., ge=0)
     unit: str = Field("পিস", min_length=1, max_length=30)
     image_key: str = Field("", max_length=60)
+    image_url: str = Field("", max_length=600)
     is_active: bool = True
 
 
@@ -86,6 +87,7 @@ class ProductUpdateIn(BaseModel):
     price: Optional[float] = Field(None, ge=0)
     unit: Optional[str] = Field(None, min_length=1, max_length=30)
     image_key: Optional[str] = Field(None, max_length=60)
+    image_url: Optional[str] = Field(None, max_length=600)
     is_active: Optional[bool] = None
 
 
@@ -97,7 +99,18 @@ class ProductOut(BaseModel):
     price: float
     unit: str
     image_key: str = ""
+    image_url: str = ""
     is_active: bool
+
+
+class ProductImageUploadIn(BaseModel):
+    data_base64: str = Field(..., min_length=10)
+    mime_type: str = Field("image/jpeg", max_length=40)
+
+
+class ProductImageUploadOut(BaseModel):
+    image_key: str
+    url: str
 
 
 class CategorySummaryOut(BaseModel):

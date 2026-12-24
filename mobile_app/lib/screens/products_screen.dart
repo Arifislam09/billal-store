@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
 
 import '../models/store_models.dart';
@@ -28,120 +29,237 @@ class _ProductsScreenState extends State<ProductsScreen> {
       text: existing != null ? existing.price.toString() : '',
     );
     final unitCtrl = TextEditingController(text: existing?.unit ?? 'পিস');
+    final imgUrlCtrl = TextEditingController(text: existing?.imageUrl ?? '');
+    String imageKey = existing?.imageKey ?? '';
+    bool uploading = false;
+
     String category = existing?.category ?? 'চা';
     const categoryChoices = ['চা', 'সিগারেট', 'পান', 'বিস্কুট', 'অন্যান্য'];
     if (!categoryChoices.contains(category)) {
       category = 'অন্যান্য';
     }
 
+    Future<void> pickAndUpload(
+      ImageSource source,
+      StateSetter setModalState,
+    ) async {
+      final picker = ImagePicker();
+      final picked = await picker.pickImage(
+        source: source,
+        maxWidth: 720,
+        maxHeight: 720,
+        imageQuality: 84,
+      );
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      setModalState(() => uploading = true);
+      try {
+        if (!context.mounted) return;
+        final newKey = await context
+            .read<StoreProvider>()
+            .uploadProductImage(bytes, mimeType: 'image/jpeg');
+        setModalState(() {
+          imageKey = newKey;
+          imgUrlCtrl.clear();
+          uploading = false;
+        });
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('ছবি ডাটাবেজে আপলোড হয়েছে — এখন সেভ করুন'),
+            ),
+          );
+        }
+      } catch (e) {
+        setModalState(() => uploading = false);
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e.toString()), backgroundColor: Colors.red),
+          );
+        }
+      }
+    }
+
     await showDialog<void>(
       context: context,
       builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => AlertDialog(
-          title: Text(
-            existing == null ? 'নতুন পণ্য যোগ করুন' : 'পণ্য পরিবর্তন করুন',
-          ),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: nameCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'পণ্যের নাম *',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                DropdownButtonFormField<String>(
-                  value: category,
-                  decoration: const InputDecoration(
-                    labelText: 'মূল ক্যাটাগরি',
-                    border: OutlineInputBorder(),
-                  ),
-                  items: categoryChoices
-                      .map((c) => DropdownMenuItem(value: c, child: Text(c)))
-                      .toList(),
-                  onChanged: (v) {
-                    if (v != null) setModalState(() => category = v);
-                  },
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: subCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'সাব-ক্যাটাগরি (যেমন: প্রিমিয়াম, ক্রিম বিস্কুট)',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Expanded(
-                      child: TextField(
-                        controller: priceCtrl,
-                        keyboardType: const TextInputType.numberWithOptions(
-                          decimal: true,
-                        ),
-                        decoration: const InputDecoration(
-                          labelText: 'দাম (৳) *',
-                          border: OutlineInputBorder(),
+        builder: (ctx, setModalState) {
+          final previewProd = Product(
+            id: existing?.id ?? 0,
+            name: nameCtrl.text,
+            category: category,
+            subcategory: subCtrl.text,
+            price: 0,
+            unit: unitCtrl.text,
+            imageKey: imageKey,
+            imageUrl: imgUrlCtrl.text.trim(),
+          );
+          return AlertDialog(
+            title: Text(
+              existing == null ? 'নতুন পণ্য যোগ করুন' : 'পণ্য পরিবর্তন করুন',
+            ),
+            content: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Row(
+                    children: [
+                      ProductVisual(product: previewProd, size: 64),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                OutlinedButton.icon(
+                                  onPressed: uploading
+                                      ? null
+                                      : () => pickAndUpload(
+                                            ImageSource.gallery,
+                                            setModalState,
+                                          ),
+                                  icon: const Icon(Icons.photo_library, size: 16),
+                                  label: const Text('গ্যালারি'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: uploading
+                                      ? null
+                                      : () => pickAndUpload(
+                                            ImageSource.camera,
+                                            setModalState,
+                                          ),
+                                  icon: const Icon(Icons.camera_alt, size: 16),
+                                  label: const Text('ক্যামেরা'),
+                                ),
+                              ],
+                            ),
+                            if (uploading)
+                              const Padding(
+                                padding: EdgeInsets.only(top: 4),
+                                child: LinearProgressIndicator(),
+                              ),
+                          ],
                         ),
                       ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: nameCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'পণ্যের নাম *',
+                      border: OutlineInputBorder(),
                     ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: TextField(
-                        controller: unitCtrl,
-                        decoration: const InputDecoration(
-                          labelText: 'একক (কাপ/পিস)',
-                          border: OutlineInputBorder(),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<String>(
+                    value: category,
+                    decoration: const InputDecoration(
+                      labelText: 'মূল ক্যাটাগরি',
+                      border: OutlineInputBorder(),
+                    ),
+                    items: categoryChoices
+                        .map((c) => DropdownMenuItem(value: c, child: Text(c)))
+                        .toList(),
+                    onChanged: (v) {
+                      if (v != null) setModalState(() => category = v);
+                    },
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: subCtrl,
+                    decoration: const InputDecoration(
+                      labelText: 'সাব-ক্যাটাগরি (যেমন: প্রিমিয়াম, ক্রিম বিস্কুট)',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: priceCtrl,
+                          keyboardType: const TextInputType.numberWithOptions(
+                            decimal: true,
+                          ),
+                          decoration: const InputDecoration(
+                            labelText: 'দাম (৳) *',
+                            border: OutlineInputBorder(),
+                          ),
                         ),
                       ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: TextField(
+                          controller: unitCtrl,
+                          decoration: const InputDecoration(
+                            labelText: 'একক (কাপ/পিস)',
+                            border: OutlineInputBorder(),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: imgUrlCtrl,
+                    onChanged: (_) => setModalState(() {}),
+                    decoration: const InputDecoration(
+                      labelText: 'অথবা ছবির লিংক (ঐচ্ছিক https://...)',
+                      border: OutlineInputBorder(),
                     ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('বাতিল'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                final price = double.tryParse(priceCtrl.text.trim());
-                if (nameCtrl.text.trim().isEmpty || price == null) return;
-                final provider = context.read<StoreProvider>();
-                Navigator.pop(ctx);
-                if (existing == null) {
-                  await provider.addProduct(
-                    name: nameCtrl.text,
-                    category: category,
-                    subcategory: subCtrl.text.trim().isEmpty
-                        ? 'সাধারণ'
-                        : subCtrl.text.trim(),
-                    price: price,
-                    unit: unitCtrl.text.trim().isEmpty
-                        ? 'পিস'
-                        : unitCtrl.text.trim(),
-                  );
-                } else {
-                  await provider.updateProduct(
-                    existing.id,
-                    name: nameCtrl.text,
-                    category: category,
-                    subcategory: subCtrl.text.trim(),
-                    price: price,
-                    unit: unitCtrl.text.trim(),
-                  );
-                }
-              },
-              child: const Text('সেভ করুন'),
-            ),
-          ],
-        ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('বাতিল'),
+              ),
+              FilledButton(
+                onPressed: uploading
+                    ? null
+                    : () async {
+                        final price = double.tryParse(priceCtrl.text.trim());
+                        if (nameCtrl.text.trim().isEmpty || price == null) return;
+                        final provider = context.read<StoreProvider>();
+                        Navigator.pop(ctx);
+                        if (existing == null) {
+                          await provider.addProduct(
+                            name: nameCtrl.text,
+                            category: category,
+                            subcategory: subCtrl.text.trim().isEmpty
+                                ? 'সাধারণ'
+                                : subCtrl.text.trim(),
+                            price: price,
+                            unit: unitCtrl.text.trim().isEmpty
+                                ? 'পিস'
+                                : unitCtrl.text.trim(),
+                            imageKey: imageKey,
+                            imageUrl: imgUrlCtrl.text.trim(),
+                          );
+                        } else {
+                          await provider.updateProduct(
+                            existing.id,
+                            name: nameCtrl.text,
+                            category: category,
+                            subcategory: subCtrl.text.trim(),
+                            price: price,
+                            unit: unitCtrl.text.trim(),
+                            imageKey: imageKey,
+                            imageUrl: imgUrlCtrl.text.trim(),
+                          );
+                        }
+                      },
+                child: const Text('সেভ করুন'),
+              ),
+            ],
+          );
+        },
       ),
     );
   }

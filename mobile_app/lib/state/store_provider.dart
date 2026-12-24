@@ -1096,12 +1096,26 @@ class StoreProvider extends ChangeNotifier {
         .toList();
   }
 
+  Future<String> uploadProductImage(
+    List<int> bytes, {
+    String mimeType = 'image/jpeg',
+  }) async {
+    if (offlineMode) {
+      throw ApiException(
+        'ডাটাবেজে ছবি আপলোড করতে সার্ভারের সাথে সংযুক্ত থাকুন',
+      );
+    }
+    return _api.uploadProductImage(bytes: bytes, mimeType: mimeType);
+  }
+
   Future<void> addProduct({
     required String name,
     required String category,
     required String subcategory,
     required double price,
     required String unit,
+    String imageKey = '',
+    String imageUrl = '',
   }) async {
     if (offlineMode) {
       final list = await _local.getProducts();
@@ -1113,6 +1127,8 @@ class StoreProvider extends ChangeNotifier {
           subcategory: subcategory.trim(),
           price: price,
           unit: unit.trim(),
+          imageKey: imageKey.trim(),
+          imageUrl: imageUrl.trim(),
         ),
       );
       await _local.saveProducts(list);
@@ -1125,6 +1141,8 @@ class StoreProvider extends ChangeNotifier {
       subcategory: subcategory.trim(),
       price: price,
       unit: unit.trim(),
+      imageKey: imageKey.trim(),
+      imageUrl: imageUrl.trim(),
     );
     await refreshAll();
   }
@@ -1136,6 +1154,8 @@ class StoreProvider extends ChangeNotifier {
     String? subcategory,
     double? price,
     String? unit,
+    String? imageKey,
+    String? imageUrl,
   }) async {
     if (offlineMode) {
       final list = await _local.getProducts();
@@ -1147,6 +1167,8 @@ class StoreProvider extends ChangeNotifier {
           subcategory: subcategory?.trim(),
           price: price,
           unit: unit?.trim(),
+          imageKey: imageKey?.trim(),
+          imageUrl: imageUrl?.trim(),
         );
         await _local.saveProducts(list);
         await refreshAll();
@@ -1160,6 +1182,8 @@ class StoreProvider extends ChangeNotifier {
       subcategory: subcategory,
       price: price,
       unit: unit,
+      imageKey: imageKey,
+      imageUrl: imageUrl,
     );
     await refreshAll();
   }

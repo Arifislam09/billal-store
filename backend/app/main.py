@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import binascii
 import secrets
 import time
 from contextlib import asynccontextmanager
@@ -9,7 +11,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 import aiosqlite
-from fastapi import Depends, FastAPI, Header, HTTPException, Query, status
+from fastapi import Depends, FastAPI, Header, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
@@ -36,6 +38,8 @@ from app.schemas import (
     LedgerEntryUpdateIn,
     OwnerPinLoginIn,
     PaymentCreateIn,
+    ProductImageUploadIn,
+    ProductImageUploadOut,
     ProductIn,
     ProductOut,
     ProductUpdateIn,
@@ -164,6 +168,7 @@ def _row_to_product(row: aiosqlite.Row) -> ProductOut:
         price=float(row["price"]),
         unit=row["unit"],
         image_key=str(row["image_key"]) if "image_key" in keys else "",
+        image_url=str(row["image_url"]) if "image_url" in keys else "",
         is_active=bool(row["is_active"]),
     )
 
@@ -358,8 +363,21 @@ async def serve_icon() -> FileResponse:
 
 
 @app.get("/product-images/{filename}", include_in_schema=False)
-async def serve_product_image(filename: str) -> FileResponse:
+async def serve_product_image(filename: str) -> Response:
     safe_name = Path(filename).name
+    key = Path(safe_name).stem
+    async with get_db() as db:
+        cur = await db.execute(
+            "SELECT mime_type, image_data FROM product_images WHERE image_key = ?",
+            (key,),
+        )
+        row = await cur.fetchone()
+    if row:
+        return Response(
+            content=bytes(row["image_data"]),
+            media_type=str(row["mime_type"] or "image/jpeg"),
+            headers={"Cache-Control": "public, max-age=86400"},
+        )
     target = STATIC_DIR / "product_images" / safe_name
     if not target.is_file():
         raise HTTPException(status_code=404, detail="ছবি পাওয়া যায়নি")
@@ -697,6 +715,47 @@ async def list_products(
     return [_row_to_product(r) for r in rows]
 
 
+@app.post("/products/upload-image", response_model=ProductImageUploadOut, status_code=201)
+async def upload_product_image(
+    body: ProductImageUploadIn, user: dict[str, Any] = Depends(get_current_user)
+) -> ProductImageUploadOut:
+    """Store a shopkeeper-uploaded product image directly inside SQLite DB."""
+    raw_b64 = body.data_base64.strip()
+    mime = body.mime_type.strip().lower() or "image/jpeg"
+    if raw_b64.startswith("data:") and ";base64," in raw_b64:
+        header_part, raw_b64 = raw_b64.split(";base64,", 1)
+        mime = header_part[5:].strip().lower() or mime
+    if mime not in {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"}:
+        raise HTTPException(
+            status_code=400, detail="শুধুমাত্র JPG, PNG, WEBP বা GIF ছবি আপলোড করা যাবে"
+        )
+    if mime == "image/jpg":
+        mime = "image/jpeg"
+    try:
+        raw_bytes = base64.b64decode(raw_b64, validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise HTTPException(status_code=400, detail="ছবির ডেটা সঠিক নয়") from exc
+    if not raw_bytes or len(raw_bytes) > 3 * 1024 * 1024:
+        raise HTTPException(
+            status_code=400, detail="ছবির সাইজ ৩ মেগাবাইটের কম হতে হবে"
+        )
+
+    image_key = f"custom_{user['id']}_{int(time.time() * 1000)}_{secrets.token_hex(3)}"
+    async with get_db() as db:
+        await db.execute(
+            """
+            INSERT INTO product_images (image_key, mime_type, image_data)
+            VALUES (?, ?, ?)
+            """,
+            (image_key, mime, raw_bytes),
+        )
+        await db.commit()
+    return ProductImageUploadOut(
+        image_key=image_key,
+        url=f"/product-images/{image_key}.jpg",
+    )
+
+
 @app.post("/products", response_model=ProductOut, status_code=201)
 async def create_product(
     body: ProductIn, user: dict[str, Any] = Depends(get_current_user)
@@ -704,8 +763,8 @@ async def create_product(
     async with get_db() as db:
         cur = await db.execute(
             """
-            INSERT INTO products (owner_id, name, category, subcategory, price, unit, image_key, is_active)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO products (owner_id, name, category, subcategory, price, unit, image_key, image_url, is_active)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
                 user["id"],
@@ -715,6 +774,7 @@ async def create_product(
                 float(body.price),
                 body.unit.strip(),
                 body.image_key.strip(),
+                body.image_url.strip(),
                 1 if body.is_active else 0,
             ),
         )
@@ -763,6 +823,11 @@ async def update_product(
             if body.image_key is not None
             else str(existing["image_key"])
         )
+        image_url = (
+            body.image_url.strip()
+            if body.image_url is not None
+            else str(existing["image_url"])
+        )
         is_active = (
             (1 if body.is_active else 0)
             if body.is_active is not None
@@ -772,7 +837,7 @@ async def update_product(
         await db.execute(
             """
             UPDATE products
-            SET name = ?, category = ?, subcategory = ?, price = ?, unit = ?, image_key = ?, is_active = ?
+            SET name = ?, category = ?, subcategory = ?, price = ?, unit = ?, image_key = ?, image_url = ?, is_active = ?
             WHERE id = ? AND owner_id = ?
             """,
             (
@@ -782,6 +847,7 @@ async def update_product(
                 price,
                 unit,
                 image_key,
+                image_url,
                 is_active,
                 product_id,
                 user["id"],

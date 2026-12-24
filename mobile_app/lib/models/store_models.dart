@@ -42,6 +42,7 @@ class Product {
   final double price;
   final String unit;
   final String imageKey;
+  final String imageUrl;
   final bool isActive;
 
   const Product({
@@ -52,6 +53,7 @@ class Product {
     required this.price,
     required this.unit,
     this.imageKey = '',
+    this.imageUrl = '',
     this.isActive = true,
   });
 
@@ -64,6 +66,7 @@ class Product {
       price: (json['price'] as num).toDouble(),
       unit: (json['unit'] ?? 'পিস').toString(),
       imageKey: (json['image_key'] ?? '').toString(),
+      imageUrl: (json['image_url'] ?? '').toString(),
       isActive: json['is_active'] as bool? ?? true,
     );
   }
@@ -76,6 +79,7 @@ class Product {
         'price': price,
         'unit': unit,
         'image_key': imageKey,
+        'image_url': imageUrl,
         'is_active': isActive,
       };
 
@@ -87,6 +91,7 @@ class Product {
     double? price,
     String? unit,
     String? imageKey,
+    String? imageUrl,
     bool? isActive,
   }) {
     return Product(
@@ -97,6 +102,7 @@ class Product {
       price: price ?? this.price,
       unit: unit ?? this.unit,
       imageKey: imageKey ?? this.imageKey,
+      imageUrl: imageUrl ?? this.imageUrl,
       isActive: isActive ?? this.isActive,
     );
   }

@@ -98,6 +98,42 @@ def test_owner_pin_login_and_seeded_categories(client: TestClient):
     assert prods_res.status_code == 200
     assert any(p["image_key"] == "cig_benson" for p in prods_res.json())
 
+    # Seeded product image is served directly from SQLite DB
+    img_res = client.get("/product-images/cig_benson.jpg")
+    assert img_res.status_code == 200
+    assert len(img_res.content) > 500
+
+    # Shopkeeper can upload a custom product photo into SQLite DB and attach to product
+    import base64
+    sample_png = base64.b64decode(
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+    )
+    up_res = client.post(
+        "/products/upload-image",
+        json={"data_base64": base64.b64encode(sample_png).decode("ascii"), "mime_type": "image/png"},
+        headers=headers,
+    )
+    assert up_res.status_code == 201
+    up_key = up_res.json()["image_key"]
+    assert up_key.startswith("custom_")
+    created_prod = client.post(
+        "/products",
+        json={
+            "name": "নতুন চকলেট",
+            "category": "বিস্কুট",
+            "subcategory": "সাধারণ",
+            "price": 10,
+            "unit": "পিস",
+            "image_key": up_key,
+        },
+        headers=headers,
+    )
+    assert created_prod.status_code == 201
+    assert created_prod.json()["image_key"] == up_key
+    served_custom = client.get(up_res.json()["url"])
+    assert served_custom.status_code == 200
+    assert served_custom.content == sample_png
+
 
 def test_two_way_bill_approval_customer_pin_and_payment(client: TestClient):
     owner_headers = _auth_headers(client, pin="1122")

@@ -149,12 +149,33 @@ class BillalApiClient {
         .toList();
   }
 
+  Future<String> uploadProductImage({
+    required List<int> bytes,
+    String mimeType = 'image/jpeg',
+  }) async {
+    final b64 = base64Encode(bytes);
+    final res = await http
+        .post(
+          _uri('/products/upload-image'),
+          headers: _headers,
+          body: jsonEncode({
+            'data_base64': b64,
+            'mime_type': mimeType,
+          }),
+        )
+        .timeout(const Duration(seconds: 25));
+    final data = Map<String, dynamic>.from(_decode(res) as Map);
+    return (data['image_key'] ?? '').toString();
+  }
+
   Future<Product> createProduct({
     required String name,
     required String category,
     required String subcategory,
     required double price,
     required String unit,
+    String imageKey = '',
+    String imageUrl = '',
   }) async {
     final res = await http
         .post(
@@ -166,6 +187,8 @@ class BillalApiClient {
             'subcategory': subcategory,
             'price': price,
             'unit': unit,
+            'image_key': imageKey,
+            'image_url': imageUrl,
           }),
         )
         .timeout(const Duration(seconds: 10));
@@ -179,6 +202,8 @@ class BillalApiClient {
     String? subcategory,
     double? price,
     String? unit,
+    String? imageKey,
+    String? imageUrl,
     bool? isActive,
   }) async {
     final res = await http
@@ -191,6 +216,8 @@ class BillalApiClient {
             if (subcategory != null) 'subcategory': subcategory,
             if (price != null) 'price': price,
             if (unit != null) 'unit': unit,
+            if (imageKey != null) 'image_key': imageKey,
+            if (imageUrl != null) 'image_url': imageUrl,
             if (isActive != null) 'is_active': isActive,
           }),
         )

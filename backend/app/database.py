@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import AsyncIterator
 
 import aiosqlite
@@ -38,9 +39,17 @@ CREATE TABLE IF NOT EXISTS products (
     price REAL NOT NULL CHECK (price >= 0),
     unit TEXT NOT NULL DEFAULT 'পিস',
     image_key TEXT NOT NULL DEFAULT '',
+    image_url TEXT NOT NULL DEFAULT '',
     is_active INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     FOREIGN KEY (owner_id) REFERENCES users(id) ON DELETE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS product_images (
+    image_key TEXT PRIMARY KEY,
+    mime_type TEXT NOT NULL DEFAULT 'image/jpeg',
+    image_data BLOB NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
 CREATE INDEX IF NOT EXISTS idx_products_owner_cat
@@ -108,6 +117,7 @@ async def _ensure_migrations(db: aiosqlite.Connection) -> None:
     """Apply safe schema migrations and backfill defaults on existing databases."""
     await _add_column_if_missing(db, "users", "pin_hash", "TEXT NOT NULL DEFAULT ''")
     await _add_column_if_missing(db, "products", "image_key", "TEXT NOT NULL DEFAULT ''")
+    await _add_column_if_missing(db, "products", "image_url", "TEXT NOT NULL DEFAULT ''")
     await _add_column_if_missing(db, "customers", "telegram", "TEXT NOT NULL DEFAULT ''")
     await _add_column_if_missing(
         db, "customers", "preferred_channel", "TEXT NOT NULL DEFAULT 'whatsapp'"
@@ -179,6 +189,29 @@ async def _ensure_migrations(db: aiosqlite.Connection) -> None:
             "UPDATE products SET image_key = ? WHERE name = ? AND (image_key IS NULL OR image_key = '')",
             (img_key, name),
         )
+
+    static_img_dir = Path(__file__).resolve().parent / "static" / "product_images"
+    if static_img_dir.is_dir():
+        for img_file in static_img_dir.glob("*.jpg"):
+            raw = img_file.read_bytes()
+            if not raw:
+                continue
+            mime = "image/jpeg"
+            if raw.startswith(b"\x89PNG"):
+                mime = "image/png"
+            elif raw[:4] == b"RIFF" and raw[8:12] == b"WEBP":
+                mime = "image/webp"
+            await db.execute(
+                """
+                INSERT INTO product_images (image_key, mime_type, image_data)
+                VALUES (?, ?, ?)
+                ON CONFLICT(image_key) DO UPDATE SET
+                    mime_type = excluded.mime_type,
+                    image_data = excluded.image_data,
+                    updated_at = datetime('now')
+                """,
+                (img_file.stem, mime, raw),
+            )
     await db.commit()
 
 
